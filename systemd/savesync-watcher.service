@@ -1,0 +1,15 @@
+[Unit]
+Description=SaveSync event-driven game-exit and pre-shutdown sync daemon
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.config/omarchy/plugins/arslan.savesync/bin/savesync watch-daemon
+TimeoutStopSec=10s
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

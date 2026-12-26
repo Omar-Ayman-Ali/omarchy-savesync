@@ -1,0 +1,191 @@
+# Minimal offline seed subset extracted from mtkennerly/ludusavi-manifest (data branch).
+# Full manifest (~53,731 games) is fetched on demand via `savesync scan --refresh-manifest`.
+
+Bleach Brave Souls:
+  installDir:
+    BLEACH Brave Souls: {}
+  launch:
+    <base>/BleachBraveSouls.exe:
+      - when:
+          - os: windows
+            store: steam
+  steam:
+    id: 1201240
+
+"Call of Duty: Black Ops II":
+  cloud:
+    steam: true
+  files:
+    <base>/players/bindings_*.bdg:
+      tags:
+        - config
+      when:
+        - os: windows
+    <base>/players/hardware*.chp:
+      tags:
+        - save
+      when:
+        - os: windows
+    <base>/players/savegame.foo:
+      tags:
+        - save
+      when:
+        - os: windows
+    <base>/players/savegame.svg:
+      tags:
+        - save
+      when:
+        - os: windows
+    <base>/players/user_*.cgp:
+      tags:
+        - save
+      when:
+        - os: windows
+  id:
+    lutris: call-of-duty-black-ops-ii
+    steamExtra:
+      - 202990
+  installDir:
+    Call of Duty Black Ops II: {}
+  launch:
+    <base>/t6sp.exe:
+      - when:
+          - store: steam
+  steam:
+    id: 202970
+
+Combat Master:
+  files:
+    <winAppData>/LocalLow/AlfaBravoInc/Combat Master:
+      tags:
+        - save
+      when:
+        - os: windows
+  installDir:
+    Combat Master: {}
+  launch:
+    <base>/CombatMaster.exe:
+      - when:
+          - os: windows
+            store: steam
+    <base>/CombatMaster.x86_64:
+      - when:
+          - os: linux
+            store: steam
+  registry:
+    HKEY_CURRENT_USER/SOFTWARE/AlfaBravoInc/Combat Master:
+      tags:
+        - config
+  steam:
+    id: 2281730
+
+Grand Theft Auto IV:
+  files:
+    <winDocuments>/Rockstar Games/GTA IV/Profiles/<storeUserId>:
+      tags:
+        - save
+      when:
+        - os: windows
+    <winLocalAppData>/Rockstar Games/GTA IV/Settings/SETTINGS.CFG:
+      tags:
+        - config
+      when:
+        - os: windows
+    <winLocalAppData>/Rockstar Games/GTA IV/savegames/<storeUserId>:
+      tags:
+        - save
+      when:
+        - os: windows
+  id:
+    lutris: grand-theft-auto-iv
+    steamExtra:
+      - 200690
+      - 901583
+  installDir:
+    Grand Theft Auto IV: {}
+  launch:
+    <base>/GTAIV/PlayGTAIV.exe:
+      - when:
+          - store: steam
+        workingDir: <base>/GTAIV
+  steam:
+    id: 12210
+
+Pro Evolution Soccer 2019:
+  files:
+    <winDocuments>/KONAMI/PRO EVOLUTION SOCCER 2019:
+      tags:
+        - config
+      when:
+        - os: windows
+    <winDocuments>/KONAMI/PRO EVOLUTION SOCCER 2019/<storeUserId>/save:
+      tags:
+        - save
+      when:
+        - os: windows
+  installDir:
+    PRO EVOLUTION SOCCER 2019: {}
+  launch:
+    <base>/PES2019.exe:
+      - when:
+          - store: steam
+  steam:
+    id: 770240
+
+Red Dead Redemption:
+  files:
+    <winDocuments>/Rockstar Games/Red Dead Redemption/Profiles/<storeUserId>:
+      tags:
+        - save
+      when:
+        - os: windows
+    <winDocuments>/Rockstar Games/Red Dead Redemption/gabindings.xml:
+      tags:
+        - config
+      when:
+        - os: windows
+    <winDocuments>/Rockstar Games/Red Dead Redemption/graphicsOptions.xml:
+      tags:
+        - config
+      when:
+        - os: windows
+    <winDocuments>/Rockstar Games/Red Dead Redemption/options.xml:
+      tags:
+        - config
+      when:
+        - os: windows
+  id:
+    lutris: red-dead-redemption
+  installDir:
+    Red Dead Redemption: {}
+  launch:
+    <base>/PlayRDR.exe:
+      - when:
+          - bit: 64
+            os: windows
+            store: steam
+  steam:
+    id: 2668510
+
+The Amazing Spider-Man 2:
+  cloud:
+    steam: true
+  files:
+    <root>/userdata/<storeUserId>/267550:
+      tags:
+        - save
+      when:
+        - os: windows
+          store: steam
+  installDir:
+    The Amazing Spider-Man 2: {}
+  launch:
+    <base>/ASM2Launcher.exe:
+      - when:
+          - store: steam
+  registry:
+    HKEY_CURRENT_USER/Software/Activision/The Amazing Spider-Man 2 (TM):
+      tags:
+        - config
+  steam:
+    id: 267550

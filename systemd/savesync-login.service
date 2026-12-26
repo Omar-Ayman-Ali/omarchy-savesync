@@ -1,0 +1,13 @@
+[Unit]
+Description=SaveSync automatic game save sync at login
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.config/omarchy/plugins/arslan.savesync/bin/savesync sync --auto --trigger login --json
+Nice=10
+IOSchedulingClass=best-effort
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

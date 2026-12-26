@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""SaveSync CLI entry point (isolated system /usr/bin/python3 with pre-installed PyYAML)."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+
+# Ensure sibling savesync_lib package is importable regardless of cwd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from savesync_lib.cli import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

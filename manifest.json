@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "arslan.savesync",
+  "name": "SaveSync",
+  "version": "1.0.0",
+  "author": "arslan",
+  "license": "MIT",
+  "description": "Game library and dual-boot save sync between Omarchy Proton and Windows.",
+  "kinds": ["overlay", "bar-widget", "service"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "Overlay.qml",
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "SaveSync",
+    "description": "Dual-boot game save sync status and library launcher",
+    "category": "Games",
+    "aliases": ["games", "saves", "savesync", "proton"],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

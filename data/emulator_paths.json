@@ -1,0 +1,45 @@
+[
+  {
+    "id": "razor1911",
+    "markerFiles": ["1911.dll"],
+    "probeWithoutMarker": false,
+    "templates": [
+      "<winAppData>/.1911/<gameFolder>/profile"
+    ]
+  },
+  {
+    "id": "cpy",
+    "markerFiles": ["CPY.ini"],
+    "probeWithoutMarker": false,
+    "templates": [
+      "<winDocuments>/CPY_SAVES/<cpyPlayer>/<appid>"
+    ]
+  },
+  {
+    "id": "codex_rune",
+    "markerFiles": [],
+    "probeWithoutMarker": true,
+    "templates": [
+      "<winPublic>/Documents/Steam/CODEX/<appid>",
+      "<winAppData>/Steam/CODEX/<appid>",
+      "<winPublic>/Documents/Steam/RUNE/<appid>"
+    ]
+  },
+  {
+    "id": "goldberg_socialclub",
+    "markerFiles": [],
+    "probeWithoutMarker": true,
+    "templates": [
+      "<winAppData>/Goldberg SocialClub Emu Saves/<gameFolder>"
+    ]
+  },
+  {
+    "id": "goldberg_steam",
+    "markerFiles": [],
+    "probeWithoutMarker": true,
+    "templates": [
+      "<winAppData>/Goldberg SteamEmu Saves/<appid>/remote",
+      "<winAppData>/GSE Saves/<appid>/remote"
+    ]
+  }
+]
