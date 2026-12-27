@@ -24,8 +24,8 @@ Item {
 
   readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.popups.background))
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
-  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.24)
+  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.08)
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.12)
   readonly property color urgentFg: Util.mix(Commons.Color.urgent, textPrimary, 0.45)
   readonly property color warnFg: Util.mix(Commons.Color.warning, textPrimary, 0.55)
 

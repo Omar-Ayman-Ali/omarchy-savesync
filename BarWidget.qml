@@ -151,7 +151,7 @@ Ui.BarWidget {
             }
             return strings.t("bar.lastSync").arg(formatted)
           }
-          color: Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.24)
+          color: Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.12)
           font.pixelSize: Style.font.caption
           elide: Text.ElideRight
         }

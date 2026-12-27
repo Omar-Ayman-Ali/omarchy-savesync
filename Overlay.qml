@@ -52,8 +52,8 @@ Item {
 
   readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.background))
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.background), String(Commons.Color.foreground))
-  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.background, 0.34)
+  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.background, 0.08)
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.background, 0.12)
 
   readonly property string errorBannerText: {
     if (!service) return ""
@@ -551,8 +551,8 @@ Item {
                   anchors.right: parent.right
                   anchors.rightMargin: Style.space(6)
                   anchors.verticalCenter: parent.verticalCenter
-                  width: Style.space(20)
-                  height: Style.space(20)
+                  width: Style.space(24)
+                  height: Style.space(24)
                   radius: Style.cornerRadius
                   color: clearSearchMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : "transparent"
 

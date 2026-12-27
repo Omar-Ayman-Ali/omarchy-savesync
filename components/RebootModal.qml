@@ -15,7 +15,7 @@ Item {
   signal cancelled()
 
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
-  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
+  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.08)
 
   onShownChanged: {
     if (shown) root.selectedButton = 0

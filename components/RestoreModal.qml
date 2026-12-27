@@ -20,8 +20,8 @@ Item {
   signal cancelled()
 
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
-  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.24)
+  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.08)
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.12)
 
   readonly property var chosenBackup: Array.isArray(backups) && selectedIndex < backups.length ? backups[selectedIndex] : null
   readonly property string targetSuffix: targetSide === "windows" ? "Windows" : (targetSide === "both" ? "Both" : "Omarchy")

@@ -20,7 +20,7 @@ Rectangle {
   readonly property bool colored: tone === "accent" || tone === "warn" || tone === "urgent"
   readonly property color badgeTextColor: colored
     ? Util.mix(toneColor, Commons.Color.popups.text, 0.45)
-    : (tone === "muted" ? Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.18) : Commons.Color.popups.text)
+    : (tone === "muted" ? Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.08) : Commons.Color.popups.text)
 
   implicitWidth: row.implicitWidth + Style.space(12)
   implicitHeight: Math.max(Style.space(20), row.implicitHeight + Style.space(4))

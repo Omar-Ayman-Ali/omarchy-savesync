@@ -40,7 +40,7 @@ Item {
 
   readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.background))
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.background), String(Commons.Color.foreground))
-  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.background, 0.18)
+  readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.background, 0.08)
   readonly property color urgentFg: Util.mix(Commons.Color.urgent, textPrimary, 0.45)
 
   readonly property string statusKey: game ? String(game.statusKey || "blocked") : "blocked"
