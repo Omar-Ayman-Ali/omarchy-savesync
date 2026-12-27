@@ -999,8 +999,8 @@ Item {
           Ui.EdgeMist {
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            height: Style.space(28)
+            anchors.top: gridView.top
+            height: Style.space(36)
             edge: "top"
             tint: Commons.Color.background
             visible: gridView.visible && gridView.contentY > 4
@@ -1011,8 +1011,8 @@ Item {
           Ui.EdgeMist {
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: Style.space(34)
+            anchors.bottom: gridView.bottom
+            height: Style.space(42)
             edge: "bottom"
             tint: Commons.Color.background
             visible: gridView.visible && (gridView.contentY + gridView.height) < (gridView.contentHeight - 4)
