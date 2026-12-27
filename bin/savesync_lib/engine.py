@@ -31,10 +31,12 @@ from .artwork import resolve_cover_art, resolve_game_icon
 from .atomic import (
     FaultHook,
     RollbackJournal,
+    WriteReceipt,
     atomic_copy_file,
     atomic_delete_file,
     cleanup_stale_temps,
-    is_temp_file,
+    is_internal_file,
+    probe_noreplace_support,
     sha256_file,
 )
 from .backups import (
@@ -228,7 +230,7 @@ def _scan_side_files(root_path: Path, is_file: bool, *, clean_temps: bool = Fals
         files.sort()
         cur_p = Path(cur_dir)
         for fname in files:
-            if is_temp_file(fname):
+            if is_internal_file(fname):
                 continue
             full = cur_p / fname
             st = os.lstat(str(full))
@@ -1115,6 +1117,7 @@ def _execute_mirror_transaction(
     pinned_backup_id: str | None = None,
     fault_hook: FaultHook | None = None,
     proc_root: Path = Path("/proc"),
+    logger: Any = None,
 ) -> dict[str, Any]:
     """Run verified pre-write backup -> optional deletes -> atomic copies -> dir fsync -> state commit -> prune."""
     active_roots = [r for r in game.roots if not r.shared_storage]
@@ -1123,11 +1126,11 @@ def _execute_mirror_transaction(
     if is_game_running(game, proc_root=proc_root):
         raise SaveSyncError(EXIT_RUNNING, "game_running", f"{game.title} started before sync could write.")
 
-    # Clean stale dead-PID temp files under sync.lock before backup/write
+    # Clean stale dead-PID temp files and recover dead-PID displaced files under sync.lock before backup/write
     for r in active_roots:
         dst_root = r.windows_path if dst_side == "windows" else r.omarchy_path
         eff_is_file = (is_file_overrides or {}).get(r.root_id, r.is_file)
-        cleanup_stale_temps(dst_root, is_file=eff_is_file)
+        cleanup_stale_temps(dst_root, is_file=eff_is_file, logger=logger)
 
     # Zero-mutation shortcut: never burn a backup slot when 0 files are copied or deleted
     if not copy_ops and not delete_ops:
@@ -1138,7 +1141,39 @@ def _execute_mirror_transaction(
             else:
                 state.get("games", {}).pop(game.game_id, None)
             save_state(paths, state)
-        return {"backupId": None, "backupPath": "", "meta": None, "interruptedSignal": None}
+        return {
+            "backupId": None,
+            "backupPath": "",
+            "meta": None,
+            "interruptedSignal": None,
+            "journal": RollbackJournal(),
+        }
+
+    # Verify destination filesystem(s) support atomic renameat2(RENAME_NOREPLACE) BEFORE creating any backup or mutating disk
+    for r in active_roots:
+        dst_root = r.windows_path if dst_side == "windows" else r.omarchy_path
+        conf_root = r.windows_confinement if dst_side == "windows" else r.omarchy_confinement
+        eff_is_file = (is_file_overrides or {}).get(r.root_id, r.is_file)
+        try:
+            probe_noreplace_support(
+                dst_root,
+                conf_root,
+                save_root=dst_root,
+                is_file=eff_is_file,
+                require_renameat2=True,
+            )
+        except OSError as exc:
+            if exc.errno == errno.EROFS:
+                raise SaveSyncError(
+                    EXIT_DRIVE_BLOCKED if dst_side == "windows" else EXIT_IO_ERROR,
+                    "windows_read_only" if dst_side == "windows" else "destination_read_only",
+                    f"Destination filesystem is read-only: {dst_root}",
+                ) from exc
+            raise SaveSyncError(
+                EXIT_IO_ERROR,
+                "destination_probe_failed",
+                f"Cannot probe destination filesystem at {dst_root}: {exc}",
+            ) from exc
 
     backup_roots = [
         (
@@ -1274,6 +1309,17 @@ def _execute_mirror_transaction(
                 del_expected_stat = (live_stats_by_root.get(del_op["rootId"]) or {}).get(
                     del_op["relPath"]
                 )
+
+                def _journal_delete() -> None:
+                    journal.record(
+                        dst_path,
+                        backup_src,
+                        del_op.get("sha256"),
+                        confinement_root=conf_path,
+                        save_root=save_root_path,
+                        kind="deleted",
+                    )
+
                 deleted = atomic_delete_file(
                     dst_path,
                     expected_sha256=del_expected_sha,
@@ -1282,17 +1328,10 @@ def _execute_mirror_transaction(
                     save_root=save_root_path,
                     prune_empty_parents=True,
                     fault_hook=fault_hook,
+                    on_deleted=_journal_delete,
                 )
-                if deleted:
-                    journal.record(
-                        dst_path,
-                        backup_src,
-                        del_op.get("sha256"),
-                        confinement_root=conf_path,
-                        save_root=save_root_path,
-                    )
-                    if fault_hook:
-                        fault_hook("after_delete", dst_path)
+                if deleted and fault_hook:
+                    fault_hook("after_delete", dst_path)
 
             # Step 3: Atomic copy every planned file
             for op in copy_ops:
@@ -1314,6 +1353,19 @@ def _execute_mirror_transaction(
                     if b_sha is not None
                     else None
                 )
+
+                def _journal_write(receipt: WriteReceipt) -> None:
+                    journal.record(
+                        dst_path,
+                        backup_src,
+                        b_sha,
+                        confinement_root=conf_path,
+                        save_root=save_root_path,
+                        kind="created" if b_sha is None else "overwritten",
+                        written_sha256=receipt.sha256,
+                        written_stat=receipt.stat_sig,
+                    )
+
                 atomic_copy_file(
                     src_path,
                     dst_path,
@@ -1324,13 +1376,7 @@ def _execute_mirror_transaction(
                     confinement_root=conf_path,
                     save_root=save_root_path,
                     fault_hook=fault_hook,
-                )
-                journal.record(
-                    dst_path,
-                    backup_src,
-                    b_sha,
-                    confinement_root=conf_path,
-                    save_root=save_root_path,
+                    on_published=_journal_write,
                 )
 
             # Step 4: Fsync all modified destination directories
@@ -1338,7 +1384,8 @@ def _execute_mirror_transaction(
             deferred_signal = sig.received_signal
 
         except Exception as exc:
-            rb_ok, rb_errors = journal.rollback()
+            rb_ok, rb_errors = journal.rollback(fault_hook=fault_hook)
+            has_rb_conflicts = bool(journal.preserved_live_edits)
             if rb_ok:
                 vr_ok, vr_errors = journal.verify_restored()
                 if not vr_ok:
@@ -1359,9 +1406,10 @@ def _execute_mirror_transaction(
             effective_backup_path = backup_info["backupPath"]
             # If rollback cleanly restored the exact state already captured in the immediately preceding backup,
             # remove the duplicate attempt snapshot so repeated failed retries never evict real historical backups.
-            # Never dedup if destination drifted externally after backup.
+            # Never dedup if destination drifted externally after backup or rollback preserved live edits.
             if (
                 rb_ok
+                and not has_rb_conflicts
                 and err_code != "destination_changed_during_sync"
                 and prior_same_side_backup is not None
                 and Path(str(prior_same_side_backup.get("backupPath") or "")).is_dir()
@@ -1379,21 +1427,39 @@ def _execute_mirror_transaction(
                 effective_backup_path = str(prior_same_side_backup["backupPath"])
 
             msg = str(exc)
+            details: dict[str, Any] = {
+                "backupId": effective_backup_id,
+                "backupPath": effective_backup_path,
+                "rolledBack": rb_ok and not has_rb_conflicts,
+            }
+            if has_rb_conflicts:
+                details["preservedLiveEdits"] = list(journal.preserved_live_edits)
+            sidecars = list(journal.conflict_sidecars)
+            forward_sidecar = str((getattr(exc, "details", None) or {}).get("sidecar") or "")
+            if forward_sidecar and forward_sidecar not in sidecars:
+                sidecars.append(forward_sidecar)
+            if sidecars:
+                details["conflictSidecars"] = sidecars
+
             if not rb_ok:
                 err_code = "rollback_failed"
                 msg = (
                     f"Sync failed ({exc}) and rollback encountered errors ({'; '.join(rb_errors)}). "
                     f"Pre-write backup is intact at {effective_backup_path}."
                 )
+            elif has_rb_conflicts:
+                exit_code = EXIT_CONFLICT
+                err_code = "rollback_conflict"
+                msg = (
+                    f"Sync failed ({exc}) and rollback preserved concurrent live save edit(s) "
+                    f"({', '.join(journal.preserved_live_edits)}). "
+                    f"Pre-write backup is intact at {effective_backup_path}."
+                )
             raise SaveSyncError(
                 exit_code,
                 err_code,
                 msg,
-                details={
-                    "backupId": effective_backup_id,
-                    "backupPath": effective_backup_path,
-                    "rolledBack": rb_ok,
-                },
+                details=details,
             ) from exc
 
     # Step 5: Commit state.json atomically (unless caller coordinates a multi-side commit)
@@ -1409,6 +1475,7 @@ def _execute_mirror_transaction(
         prune_backups(paths.backups_dir, game.game_id, keep=keep_backups, pinned_id=pinned_backup_id)
 
     backup_info["interruptedSignal"] = deferred_signal
+    backup_info["journal"] = journal
     return backup_info
 
 
@@ -1797,6 +1864,7 @@ class SyncEngine:
                         expected_dst_files_by_root=expected_dst,
                         fault_hook=self.fault_hook,
                         proc_root=self.proc_root,
+                        logger=self.logger,
                     )
                     if binfo.get("interruptedSignal") is not None:
                         stop_after_current = True
@@ -2039,6 +2107,7 @@ class SyncEngine:
                 expected_dst_files_by_root=dst_files_by_root,
                 fault_hook=self.fault_hook,
                 proc_root=self.proc_root,
+                logger=self.logger,
             )
             self.logger.info(
                 "RESOLVE_OK game=%s choose=%s copied=%d removed=%d backup=%s",
@@ -2313,8 +2382,39 @@ class SyncEngine:
                     },
                 }
 
+            # Pre-probe all target sides that have mutations before touching side 1
+            for side in sides:
+                c_ops, d_ops = all_side_plans[side]
+                if not c_ops and not d_ops:
+                    continue
+                for r in active_roots:
+                    dst_root = r.windows_path if side == "windows" else r.omarchy_path
+                    conf_root = r.windows_confinement if side == "windows" else r.omarchy_confinement
+                    eff_is_file = is_file_overrides[r.root_id]
+                    try:
+                        probe_noreplace_support(
+                            dst_root,
+                            conf_root,
+                            save_root=dst_root,
+                            is_file=eff_is_file,
+                            require_renameat2=True,
+                        )
+                    except OSError as exc:
+                        if exc.errno == errno.EROFS:
+                            raise SaveSyncError(
+                                EXIT_DRIVE_BLOCKED if side == "windows" else EXIT_IO_ERROR,
+                                "windows_read_only" if side == "windows" else "destination_read_only",
+                                f"Destination filesystem is read-only: {dst_root}",
+                            ) from exc
+                        raise SaveSyncError(
+                            EXIT_IO_ERROR,
+                            "destination_probe_failed",
+                            f"Cannot probe destination filesystem at {dst_root}: {exc}",
+                        ) from exc
+
             pre_restore_backups: dict[str, str] = {}
             pre_restore_paths: dict[str, Path] = {}
+            side_journals: dict[str, RollbackJournal] = {}
             completed_sides: list[str] = []
             try:
                 for side in sides:
@@ -2335,83 +2435,77 @@ class SyncEngine:
                         pinned_backup_id=verified_meta["backupId"],
                         fault_hook=self.fault_hook,
                         proc_root=self.proc_root,
+                        logger=self.logger,
                     )
                     if binfo.get("backupId"):
                         pre_restore_backups[side] = str(binfo["backupId"])
                         pre_restore_paths[side] = Path(str(binfo["backupPath"]))
+                    if isinstance(binfo.get("journal"), RollbackJournal):
+                        side_journals[side] = binfo["journal"]
                     completed_sides.append(side)
-            except Exception:
+            except Exception as exc:
                 # If --target both failed on the second side ("windows"), roll back the first side ("omarchy")
-                # from its pre-restore backup so --target both is atomic across both OSes and state.json is untouched!
-                if target == "both" and "omarchy" in completed_sides and "omarchy" in pre_restore_paths:
-                    with contextlib.suppress(Exception):
-                        om_pre_dir = pre_restore_paths["omarchy"]
-                        om_pre_meta = verify_backup_integrity(om_pre_dir, expected_game_id=g.game_id)
-                        om_pre_files = om_pre_dir / "files"
-                        rb_c_ops: list[dict[str, Any]] = []
-                        rb_d_ops: list[dict[str, Any]] = []
-                        for r in active_roots:
-                            eff_is_file = is_file_overrides[r.root_id]
-                            cur_live = _scan_side_files(r.omarchy_path, eff_is_file, clean_temps=False)
-                            cur_live_cf = {k.casefold(): k for k in cur_live}
-                            orig_map = (om_pre_meta.get("roots", {}).get(r.root_id) or {}).get("files") or {}
-                            for rel, oentry in sorted(orig_map.items()):
-                                l_key = cur_live_cf.get(rel.casefold())
-                                l_meta = cur_live.get(l_key) if l_key else None
-                                if l_meta is not None and l_meta.sha256 == str(oentry["sha256"]):
-                                    continue
-                                rb_c_ops.append(
-                                    {
-                                        "action": "rollback_copy",
-                                        "rootId": r.root_id,
-                                        "relPath": l_meta.rel_path if l_meta is not None else rel,
-                                        "src": str(om_pre_files / r.root_id / rel),
-                                        "dst": str(
-                                            l_meta.abs_path
-                                            if l_meta is not None
-                                            else (r.omarchy_path if eff_is_file else (r.omarchy_path / rel))
-                                        ),
-                                        "confinement": str(r.omarchy_confinement),
-                                        "saveRoot": str(r.omarchy_path),
-                                        "bytes": int(oentry["bytes"]),
-                                        "srcSha256": str(oentry["sha256"]),
-                                        "dstBeforeSha256": l_meta.sha256 if l_meta is not None else None,
-                                        "dstBeforeRelPath": l_meta.rel_path if l_meta is not None else None,
-                                    }
-                                )
-                            orig_cf = {k.casefold() for k in orig_map}
-                            for l_rel, l_meta in sorted(cur_live.items()):
-                                if l_rel.casefold() not in orig_cf:
-                                    rb_d_ops.append(
-                                        {
-                                            "action": "rollback_delete",
-                                            "rootId": r.root_id,
-                                            "relPath": l_rel,
-                                            "dst": str(l_meta.abs_path),
-                                            "confinement": str(r.omarchy_confinement),
-                                            "saveRoot": str(r.omarchy_path),
-                                            "sha256": l_meta.sha256,
-                                        }
-                                    )
-                        for dop in rb_d_ops:
-                            atomic_delete_file(
-                                Path(dop["dst"]),
-                                expected_sha256=dop["sha256"],
-                                confinement_root=Path(dop["confinement"]),
-                                save_root=Path(dop["saveRoot"]),
-                                prune_empty_parents=True,
-                            )
-                        for cop in rb_c_ops:
-                            rb_b_sha = cop["dstBeforeSha256"]
-                            atomic_copy_file(
-                                Path(cop["src"]),
-                                Path(cop["dst"]),
-                                expected_sha256=cop["srcSha256"],
-                                expected_dst_sha256=rb_b_sha,
-                                dst_must_not_exist=(rb_b_sha is None),
-                                confinement_root=Path(cop["confinement"]),
-                                save_root=Path(cop["saveRoot"]),
-                            )
+                # using side 1's own written receipts (never a fresh rescan, never swallowing errors).
+                if target == "both" and "omarchy" in completed_sides and "omarchy" in side_journals:
+                    om_journal = side_journals["omarchy"]
+                    rb_ok, rb_errors = om_journal.rollback(fault_hook=self.fault_hook)
+                    has_rb_conflicts = bool(om_journal.preserved_live_edits)
+                    if rb_ok:
+                        vr_ok, vr_errors = om_journal.verify_restored()
+                        if not vr_ok:
+                            rb_ok = False
+                            rb_errors.extend(vr_errors)
+                    om_backup_id = pre_restore_backups.get("omarchy", "")
+                    om_backup_path = str(pre_restore_paths.get("omarchy", ""))
+                    if not rb_ok:
+                        rb_details: dict[str, Any] = {
+                            "backupId": om_backup_id,
+                            "backupPath": om_backup_path,
+                            "rolledBack": False,
+                        }
+                        if has_rb_conflicts:
+                            rb_details["preservedLiveEdits"] = list(om_journal.preserved_live_edits)
+                        if om_journal.conflict_sidecars:
+                            rb_details["conflictSidecars"] = list(om_journal.conflict_sidecars)
+                        raise SaveSyncError(
+                            EXIT_IO_ERROR,
+                            "rollback_failed",
+                            (
+                                f"Restore failed on Windows ({exc}) and Omarchy rollback encountered errors "
+                                f"({'; '.join(rb_errors)}). Pre-restore backup is intact at {om_backup_path}."
+                            ),
+                            details=rb_details,
+                        ) from exc
+                    if has_rb_conflicts:
+                        merged_edits = list(om_journal.preserved_live_edits)
+                        merged_sidecars = list(om_journal.conflict_sidecars)
+                        if isinstance(exc, SaveSyncError) and isinstance(exc.details, dict):
+                            for p in exc.details.get("preservedLiveEdits") or []:
+                                if p not in merged_edits:
+                                    merged_edits.append(p)
+                            for s in exc.details.get("conflictSidecars") or []:
+                                if s not in merged_sidecars:
+                                    merged_sidecars.append(s)
+                        rb_details = {
+                            "backupId": om_backup_id,
+                            "backupPath": om_backup_path,
+                            "rolledBack": False,
+                            "preservedLiveEdits": merged_edits,
+                        }
+                        if merged_sidecars:
+                            rb_details["conflictSidecars"] = merged_sidecars
+                        if isinstance(exc, SaveSyncError) and exc.details:
+                            rb_details["windowsDetails"] = dict(exc.details)
+                        raise SaveSyncError(
+                            EXIT_CONFLICT,
+                            "rollback_conflict",
+                            (
+                                f"Restore failed on Windows ({exc}) and Omarchy rollback preserved concurrent "
+                                f"live save edit(s) ({', '.join(merged_edits)}). "
+                                f"Pre-restore backup is intact at {om_backup_path}."
+                            ),
+                            details=rb_details,
+                        ) from exc
                 raise
 
             # Commit state.json ONLY after all target sides succeeded:

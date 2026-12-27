@@ -92,6 +92,8 @@
   "banner.cmdFailed": "Command failed (exit %1)",
   "banner.statusFailed": "Status check failed (exit %1)",
   "banner.syncFailed": "Sync failed (exit %1)",
+  "banner.rollbackConflict": "Operation aborted — kept concurrent live save(s); backup intact at %1",
+  "banner.atomicCreateUnsupported": "Destination filesystem does not support safe atomic file creation",
   "banner.backupsFailed": "Failed to list backups",
   "banner.timeout": "Operation timed out and was stopped",
   "banner.outputTooLarge": "Backend output exceeded safety size limit",

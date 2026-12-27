@@ -578,7 +578,7 @@ def _scan_dir_glob_case_insensitive(parent: Path, pattern: str) -> dict[str, str
     try:
         with os.scandir(str(parent)) as it:
             for entry in it:
-                if entry.name.startswith(".savesync.tmp."):
+                if entry.name.startswith(".savesync.tmp.") or entry.name.startswith(".savesync.displaced."):
                     continue
                 if fnmatch.fnmatchcase(entry.name.casefold(), pat_cf):
                     cf = entry.name.casefold()

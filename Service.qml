@@ -443,7 +443,15 @@ Item {
       if (kind === "manual_add") {
         root.manualAddFailed(errDetail || ("Exit " + exitCode))
       }
-      if (errDetail) {
+      var errCode = parsed && parsed.errorCode ? String(parsed.errorCode) : ""
+      var backupPath = parsed && parsed.details && parsed.details.backupPath
+        ? Model.sanitizeText(parsed.details.backupPath, 240)
+        : ""
+      if (errCode === "rollback_conflict" && backupPath) {
+        root.showBannerKey("banner.rollbackConflict", "urgent", [backupPath], -1, "")
+      } else if (errCode === "atomic_create_unsupported") {
+        root.showBannerKey("banner.atomicCreateUnsupported", "urgent", [], -1, "")
+      } else if (errDetail) {
         root.showBannerKey("", "urgent", [], -1, errDetail)
       } else {
         root.showBannerKey("banner.cmdFailed", "urgent", [String(exitCode)], -1, "")
@@ -624,8 +632,16 @@ Item {
         var msg = parsed && parsed.message
           ? Model.sanitizeText(parsed.message, 240)
           : Model.sanitizeText(syncProc.stderrBuf || "", 240)
+        var syncErrCode = parsed && parsed.errorCode ? String(parsed.errorCode) : ""
+        var syncBackupPath = parsed && parsed.details && parsed.details.backupPath
+          ? Model.sanitizeText(parsed.details.backupPath, 240)
+          : ""
         if (wantsReboot) {
           root.showBannerKey("banner.rebootCancelledReason", "urgent", [msg || String(exitCode)], -1, "")
+        } else if (syncErrCode === "rollback_conflict" && syncBackupPath) {
+          root.showBannerKey("banner.rollbackConflict", "urgent", [syncBackupPath], -1, "")
+        } else if (syncErrCode === "atomic_create_unsupported") {
+          root.showBannerKey("banner.atomicCreateUnsupported", "urgent", [], -1, "")
         } else if (msg) {
           root.showBannerKey("", "urgent", [], -1, msg)
         } else {

@@ -414,7 +414,7 @@ class WatchDaemon:
                     kind, payload = key.data
                     if kind == "inotify":
                         for tag, ev_path, ev_mask, name in self.inotify.read_events():
-                            if name.startswith(".savesync.tmp."):
+                            if name.startswith(".savesync.tmp.") or name.startswith(".savesync.displaced."):
                                 continue
                             if tag == "config":
                                 self._refresh_watches()

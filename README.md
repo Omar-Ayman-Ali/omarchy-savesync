@@ -50,7 +50,7 @@ Useful installer flags: `--no-enable` (copy unit files without enabling), `--ski
 ## Safety Guarantees
 
 - SHA-256 baseline comparison (never guesses by dual-boot timestamps).
-- Verified pre-write backup + atomic copy + `fsync` + rollback before overwriting anything.
+- Verified pre-write backup + `dir_fd`-confined displace-and-verify atomic copy (requiring `renameat2(RENAME_NOREPLACE)` for live-file displacement and `renameat2(RENAME_NOREPLACE)` / `linkat` for new-file publish, failing closed when unsupported) + `fsync` + ownership-checked rollback before overwriting or deleting anything.
 - Blocks writes when Windows is unmounted, read-only, dirty, BitLocker-locked, hibernated (`hiberfil.sys` active image), or missing/ambiguous user profile, when the game is running, or when symlinks / case collisions are detected.
 - Never propagates deletions automatically; Steam Cloud games are opt-in; registry saves and native Linux builds are skipped in v1.
 - Never edits `/etc/fstab` or `~/.config/hypr/` automatically.

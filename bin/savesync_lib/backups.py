@@ -197,7 +197,7 @@ def _collect_root_files(root_path: Path, is_file: bool) -> list[tuple[str, Path]
         files.sort()
         cur_p = Path(cur_dir)
         for fname in files:
-            if fname.startswith(".savesync.tmp."):
+            if fname.startswith(".savesync.tmp.") or fname.startswith(".savesync.displaced."):
                 continue
             full = cur_p / fname
             st = os.lstat(str(full))

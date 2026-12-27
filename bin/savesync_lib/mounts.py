@@ -918,12 +918,12 @@ def check_save_root_safety(
                             "symlink_in_save_path",
                             f"Symlink detected inside save folder: {entry.path} (-> {target}).",
                         )
-                    if entry.name.startswith(".savesync.tmp."):
+                    if entry.name.startswith(".savesync.tmp.") or entry.name.startswith(".savesync.displaced."):
                         if not stat.S_ISREG(st.st_mode):
                             return (
                                 False,
                                 "invalid_save_entry",
-                                f"Unexpected non-regular temp entry inside save folder: {entry.path}.",
+                                f"Unexpected non-regular internal entry inside save folder: {entry.path}.",
                             )
                         continue
                     if stat.S_ISDIR(st.st_mode):

@@ -1122,7 +1122,10 @@ def _path_has_any_content_or_symlink(path: Path) -> bool:
     if path.is_dir():
         try:
             for _, _, files in os.walk(str(path), followlinks=False):
-                if any(not f.startswith(".savesync.tmp.") for f in files):
+                if any(
+                    not (f.startswith(".savesync.tmp.") or f.startswith(".savesync.displaced."))
+                    for f in files
+                ):
                     return True
             # Also detect nested symlinks inside an otherwise empty dir
             for root_d, dirs, _ in os.walk(str(path), followlinks=False):
