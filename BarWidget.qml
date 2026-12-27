@@ -81,108 +81,119 @@ Ui.BarWidget {
     }
   }
 
-  Ui.PopupCard {
+  Ui.KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(280))
+    focusTarget: keys
+    contentWidth: popup.fittedContentWidth(Style.space(300))
     contentHeight: popup.fittedContentHeight(popCol.implicitHeight)
 
-    Column {
-      id: popCol
-      width: parent.width
-      spacing: Style.space(8)
+    Item {
+      id: keys
+      anchors.fill: parent
 
-      PlainText {
-        text: strings.t("app.title")
-        color: Commons.Color.popups.text
-        font.pixelSize: Style.font.subtitle
-        font.bold: true
+      function step(forward) {
+        var next = (keys.Window.activeFocusItem || keys).nextItemInFocusChain(forward)
+        if (next) next.forceActiveFocus()
       }
 
-      PlainText {
-        width: parent.width
-        text: root.drivePres.glyph + "  " + strings.t(root.drivePres.key)
-        color: root.isDriveError ? Commons.Color.urgent : Commons.Color.popups.text
-        font.pixelSize: Style.font.bodySmall
-        elide: Text.ElideRight
-      }
+      Keys.onEscapePressed: root.close()
+      Keys.onTabPressed: step(true)
+      Keys.onBacktabPressed: step(false)
+      Keys.onDownPressed: step(true)
+      Keys.onUpPressed: step(false)
 
-      PlainText {
+      Column {
+        id: popCol
         width: parent.width
-        text: {
-          if (root.isDriveError || !root.isDriveWritable) {
-            return strings.t("bar.driveUnavailable").arg(strings.t(root.drivePres.key))
+        spacing: Style.space(10)
+
+        PanelHeader {
+          width: parent.width
+          glyph: "\u{F02B4}"
+          title: strings.t("app.title")
+          subtitle: {
+            if (root.isDriveError || !root.isDriveWritable) {
+              return strings.t("bar.driveUnavailable").arg(strings.t(root.drivePres.key))
+            }
+            if (root.displayCount === 0) return strings.t("bar.allSynced")
+            if (root.service && root.service.conflictCount > 0) {
+              return strings.tn("conflicts.count", root.service.conflictCount).arg(Commons.I18n.formatNumber(root.service.conflictCount))
+            }
+            return strings.tn("pending.count", root.displayCount).arg(Commons.I18n.formatNumber(root.displayCount))
           }
-          if (root.displayCount === 0) return strings.t("bar.allSynced")
-          if (root.service && root.service.conflictCount > 0) {
-            return strings.tn("conflicts.count", root.service.conflictCount).arg(Commons.I18n.formatNumber(root.service.conflictCount))
-          }
-          return strings.tn("pending.count", root.displayCount).arg(Commons.I18n.formatNumber(root.displayCount))
+          subtitleColor: root.isDriveError || root.isConflict
+            ? Util.mix(Commons.Color.urgent, Commons.Color.popups.text, 0.45)
+            : Commons.Color.popups.text
         }
-        color: Commons.Color.popups.text
-        font.pixelSize: Style.font.body
-        wrapMode: Text.WordWrap
-      }
 
-      PlainText {
-        width: parent.width
-        text: {
-          var ts = root.service && root.service.summary ? root.service.summary.lastAutoSyncAt : ""
-          var formatted = strings.t("bar.never")
-          if (ts) {
-            var d = new Date(ts)
-            if (!isNaN(d.getTime())) {
-              formatted = d.toLocaleString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
+        PlainText {
+          width: parent.width
+          text: root.drivePres.glyph + "  " + strings.t(root.drivePres.key)
+          color: Commons.Color.popups.text
+          font.pixelSize: Style.font.bodySmall
+          elide: Text.ElideRight
+        }
+
+        PlainText {
+          width: parent.width
+          text: {
+            var ts = root.service && root.service.summary ? root.service.summary.lastAutoSyncAt : ""
+            var formatted = strings.t("bar.never")
+            if (ts) {
+              var d = new Date(ts)
+              if (!isNaN(d.getTime())) {
+                formatted = d.toLocaleString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat)
+              }
+            }
+            return strings.t("bar.lastSync").arg(formatted)
+          }
+          color: Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.24)
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
+
+          ActionButton {
+            width: Math.floor((parent.width - parent.spacing) / 2)
+            text: strings.t("header.syncAll")
+            primary: root.canSyncNow && root.isPending && !root.isConflict
+            enabled: root.canSyncNow
+            onClicked: {
+              if (root.service) root.service.syncAll()
+              root.popupOpen = false
             }
           }
-          return strings.t("bar.lastSync").arg(formatted)
-        }
-        color: Commons.Color.muted
-        font.pixelSize: Style.font.caption
-        elide: Text.ElideRight
-      }
 
-      Row {
-        width: parent.width
-        spacing: Style.space(6)
-
-        Ui.Button {
-          width: Math.floor((parent.width - parent.spacing) / 2)
-          text: strings.t("header.syncAll")
-          bordered: true
-          enabled: root.canSyncNow
-          onClicked: {
-            if (root.service) root.service.syncAll()
-            root.popupOpen = false
+          ActionButton {
+            width: parent.width - Math.floor((parent.width - parent.spacing) / 2) - parent.spacing
+            text: strings.t("bar.openLibrary")
+            primary: root.isConflict && !root.isDriveError
+            onClicked: {
+              root.popupOpen = false
+              if (root.bar && root.bar.shell && typeof root.bar.shell.toggle === "function") {
+                root.bar.shell.toggle(root.moduleName, "{}")
+              }
+            }
           }
         }
 
-        Ui.Button {
-          width: parent.width - Math.floor((parent.width - parent.spacing) / 2) - parent.spacing
-          text: strings.t("bar.openLibrary")
-          bordered: true
+        ActionButton {
+          visible: root.showRebootButton
+          width: parent.width
+          text: strings.t("bar.rebootWin")
+          enabled: root.canSyncNow
           onClicked: {
             root.popupOpen = false
             if (root.bar && root.bar.shell && typeof root.bar.shell.toggle === "function") {
-              root.bar.shell.toggle(root.moduleName, "{}")
+              root.bar.shell.toggle(root.moduleName, JSON.stringify({ confirmReboot: true }))
             }
-          }
-        }
-      }
-
-      Ui.Button {
-        visible: root.showRebootButton
-        width: parent.width
-        text: strings.t("bar.rebootWin")
-        bordered: true
-        enabled: root.canSyncNow
-        onClicked: {
-          root.popupOpen = false
-          if (root.bar && root.bar.shell && typeof root.bar.shell.toggle === "function") {
-            root.bar.shell.toggle(root.moduleName, JSON.stringify({ confirmReboot: true }))
           }
         }
       }

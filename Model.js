@@ -571,3 +571,42 @@ if (typeof module !== "undefined") {
     pickReadableText: pickReadableText
   }
 }
+
+// Presentation only: how a game counts in the library summary.
+function attentionGroup(statusKey) {
+  switch (String(statusKey || "")) {
+    case "conflict":
+    case "deletion_pending":
+      return "choose"
+    case "windows_newer":
+    case "omarchy_newer":
+      return "sync"
+    case "synced":
+    case "shared_storage":
+      return "safe"
+    default:
+      return "other"
+  }
+}
+
+function summarizeGames(games) {
+  var counts = { choose: 0, sync: 0, safe: 0, other: 0 }
+  var list = Array.isArray(games) ? games : []
+  for (var i = 0; i < list.length; i++) {
+    if (list[i]) counts[attentionGroup(list[i].statusKey)] += 1
+  }
+  return counts
+}
+
+// Games that need you come first; everything else keeps the backend's order.
+function attentionFirst(games) {
+  var list = Array.isArray(games) ? games : []
+  var choose = [], sync = [], rest = []
+  for (var i = 0; i < list.length; i++) {
+    var group = list[i] ? attentionGroup(list[i].statusKey) : "other"
+    if (group === "choose") choose.push(list[i])
+    else if (group === "sync") sync.push(list[i])
+    else rest.push(list[i])
+  }
+  return choose.concat(sync, rest)
+}

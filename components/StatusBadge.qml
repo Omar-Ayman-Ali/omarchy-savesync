@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import "../Model.js" as Model
 
 Rectangle {
   id: root
@@ -10,39 +9,25 @@ Rectangle {
   property string label: ""
   property string tone: "muted"
 
-  readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.background))
-  readonly property color baseText: Model.pickReadableText(String(Commons.Color.background), String(Commons.Color.foreground))
-
+  // Safe states stay in the text colour so that only states wanting
+  // something from you carry colour. The glyph and words carry the meaning.
   readonly property color toneColor: {
-    if (tone === "ok") return darkTheme ? "#6bcf8e" : "#1f7a43"
     if (tone === "accent") return Commons.Color.accent
     if (tone === "warn") return Commons.Color.warning
     if (tone === "urgent") return Commons.Color.urgent
-    return Commons.Color.muted
+    return Commons.Color.popups.text
   }
+  readonly property bool colored: tone === "accent" || tone === "warn" || tone === "urgent"
+  readonly property color badgeTextColor: colored
+    ? Util.mix(toneColor, Commons.Color.popups.text, 0.45)
+    : (tone === "muted" ? Util.mix(Commons.Color.popups.text, Commons.Color.popups.background, 0.18) : Commons.Color.popups.text)
 
-  readonly property color badgeTextColor: {
-    if (darkTheme) {
-      if (tone === "ok") return "#b8f0cb"
-      if (tone === "warn") return "#f4dc9a"
-      if (tone === "urgent") return "#f8b8bd"
-      if (tone === "accent") return Util.luminance(Commons.Color.accent) > 0.22 ? Commons.Color.accent : "#eef2f6"
-      return Util.mix(baseText, Commons.Color.background, 0.14)
-    } else {
-      if (tone === "ok") return "#13522b"
-      if (tone === "warn") return "#6e4700"
-      if (tone === "urgent") return "#8c1820"
-      if (tone === "accent") return Util.luminance(Commons.Color.accent) < 0.30 ? Commons.Color.accent : "#18202c"
-      return Util.mix(baseText, Commons.Color.background, 0.14)
-    }
-  }
-
-  implicitWidth: row.implicitWidth + Style.space(16)
-  implicitHeight: Math.max(Style.space(22), row.implicitHeight + Style.space(6))
-  radius: height / 2
-  color: Util.alpha(toneColor, darkTheme ? 0.18 : 0.14)
+  implicitWidth: row.implicitWidth + Style.space(12)
+  implicitHeight: Math.max(Style.space(20), row.implicitHeight + Style.space(4))
+  radius: Style.cornerRadius
+  color: Util.alpha(toneColor, colored ? 0.16 : 0.07)
   border.width: 1
-  border.color: Util.alpha(toneColor, darkTheme ? 0.45 : 0.38)
+  border.color: Util.alpha(toneColor, colored ? 0.55 : 0.22)
 
   Row {
     id: row

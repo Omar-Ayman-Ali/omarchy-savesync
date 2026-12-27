@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "../Model.js" as Model
 
 Item {
@@ -18,9 +17,8 @@ Item {
   readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.popups.background))
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
   readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.34)
-  readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
-  readonly property color urgentFg: darkTheme ? "#f8b8bd" : "#8c1820"
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.24)
+  readonly property color urgentFg: Util.mix(Commons.Color.urgent, textPrimary, 0.45)
 
   function reset() {
     titleInput.text = ""
@@ -62,8 +60,10 @@ Item {
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(48), Style.space(600))
     height: Math.min(parent.height - Style.space(64), mCol.implicitHeight + Style.space(44))
-    radius: Style.cornerRadius + 2
-    color: Util.alpha(Commons.Color.popups.background, 0.96)
+    radius: Style.cornerRadius
+    color: Commons.Color.popups.background
+    Accessible.role: Accessible.Dialog
+    Accessible.name: root.strings ? root.strings.t("manual.title") : ""
     border.width: 1
     border.color: Util.alpha(root.textPrimary, 0.22)
     clip: true
@@ -106,25 +106,20 @@ Item {
             elide: Text.ElideRight
           }
 
-          Rectangle {
+          ActionButton {
+            id: mCloseButton
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(28)
             height: Style.space(28)
-            radius: Style.space(6)
-            color: mCloseMouse.containsMouse ? Util.alpha(root.textPrimary, 0.16) : "transparent"
-            PlainText { anchors.centerIn: parent; text: "\u{F0156}"; color: root.textSecondary }
-            MouseArea {
-              id: mCloseMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: !root.busy
-              cursorShape: root.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
-              onClicked: root.cancelled()
-            }
-            Ui.PanelToolTip {
-              visible: mCloseMouse.containsMouse && root.strings !== null
-              text: root.strings ? root.strings.t("action.close") : ""
-            }
+            horizontalPadding: 0
+            bordered: false
+            enabled: !root.busy
+            iconText: "\u{F0156}"
+            tooltipText: root.strings ? root.strings.t("action.close") : ""
+            onClicked: root.cancelled()
+            Keys.onEscapePressed: if (!root.busy) root.cancelled()
+            KeyNavigation.tab: titleInput
+            KeyNavigation.backtab: mSubmitButton
           }
         }
 
@@ -146,13 +141,16 @@ Item {
         Rectangle {
           width: parent.width
           height: Style.space(36)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: Util.alpha(root.textPrimary, 0.08)
-          border.width: 1
-          border.color: titleInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.22)
+          radius: Style.cornerRadius
+          color: Util.alpha(root.textPrimary, 0.06)
+          border.width: titleInput.activeFocus ? Math.max(2, Style.space(2)) : 1
+          border.color: titleInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.28)
           MouseArea { anchors.fill: parent; onClicked: titleInput.forceActiveFocus() }
           TextInput {
             id: titleInput
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: root.strings ? root.strings.t("manual.gameTitle") : ""
             anchors.fill: parent
             anchors.leftMargin: Style.space(10)
             anchors.rightMargin: Style.space(10)
@@ -168,7 +166,7 @@ Item {
             Keys.onReturnPressed: root.submit()
             Keys.onEnterPressed: root.submit()
             Keys.onTabPressed: winInput.forceActiveFocus()
-            Keys.onBacktabPressed: launchInput.forceActiveFocus()
+            Keys.onBacktabPressed: mCloseButton.forceActiveFocus()
           }
           PlainText {
             visible: titleInput.text === ""
@@ -194,13 +192,16 @@ Item {
         Rectangle {
           width: parent.width
           height: Style.space(36)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: Util.alpha(root.textPrimary, 0.08)
-          border.width: 1
-          border.color: winInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.22)
+          radius: Style.cornerRadius
+          color: Util.alpha(root.textPrimary, 0.06)
+          border.width: winInput.activeFocus ? Math.max(2, Style.space(2)) : 1
+          border.color: winInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.28)
           MouseArea { anchors.fill: parent; onClicked: winInput.forceActiveFocus() }
           TextInput {
             id: winInput
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: root.strings ? root.strings.t("manual.winPath") : ""
             anchors.fill: parent
             anchors.leftMargin: Style.space(10)
             anchors.rightMargin: Style.space(10)
@@ -242,13 +243,16 @@ Item {
         Rectangle {
           width: parent.width
           height: Style.space(36)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: Util.alpha(root.textPrimary, 0.08)
-          border.width: 1
-          border.color: linInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.22)
+          radius: Style.cornerRadius
+          color: Util.alpha(root.textPrimary, 0.06)
+          border.width: linInput.activeFocus ? Math.max(2, Style.space(2)) : 1
+          border.color: linInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.28)
           MouseArea { anchors.fill: parent; onClicked: linInput.forceActiveFocus() }
           TextInput {
             id: linInput
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: root.strings ? root.strings.t("manual.linPath") : ""
             anchors.fill: parent
             anchors.leftMargin: Style.space(10)
             anchors.rightMargin: Style.space(10)
@@ -290,13 +294,16 @@ Item {
         Rectangle {
           width: parent.width
           height: Style.space(36)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: Util.alpha(root.textPrimary, 0.08)
-          border.width: 1
-          border.color: launchInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.22)
+          radius: Style.cornerRadius
+          color: Util.alpha(root.textPrimary, 0.06)
+          border.width: launchInput.activeFocus ? Math.max(2, Style.space(2)) : 1
+          border.color: launchInput.activeFocus ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.28)
           MouseArea { anchors.fill: parent; onClicked: launchInput.forceActiveFocus() }
           TextInput {
             id: launchInput
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: root.strings ? root.strings.t("manual.launchCmd") : ""
             anchors.fill: parent
             anchors.leftMargin: Style.space(10)
             anchors.rightMargin: Style.space(10)
@@ -311,7 +318,7 @@ Item {
             Keys.onEscapePressed: if (!root.busy) root.cancelled()
             Keys.onReturnPressed: root.submit()
             Keys.onEnterPressed: root.submit()
-            Keys.onTabPressed: titleInput.forceActiveFocus()
+            Keys.onTabPressed: mCancelButton.forceActiveFocus()
             Keys.onBacktabPressed: linInput.forceActiveFocus()
           }
           PlainText {
@@ -341,53 +348,27 @@ Item {
           anchors.right: parent.right
           spacing: Style.space(8)
 
-          Rectangle {
-            width: mCancelLabel.implicitWidth + Style.space(24)
+          ActionButton {
+            id: mCancelButton
             height: Style.space(34)
-            radius: Math.max(4, Style.cornerRadius - 2)
-            color: mCancelMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.09)
-            border.width: 1
-            border.color: Util.alpha(root.textPrimary, 0.18)
-            PlainText {
-              id: mCancelLabel
-              anchors.centerIn: parent
-              text: root.strings ? root.strings.t("action.cancel") : ""
-              color: root.textPrimary
-              font.pixelSize: Style.font.bodySmall
-            }
-            MouseArea {
-              id: mCancelMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: !root.busy
-              cursorShape: root.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
-              onClicked: root.cancelled()
-            }
+            enabled: !root.busy
+            text: root.strings ? root.strings.t("action.cancel") : ""
+            onClicked: root.cancelled()
+            Keys.onEscapePressed: if (!root.busy) root.cancelled()
+            KeyNavigation.tab: mSubmitButton
+            KeyNavigation.backtab: launchInput
           }
 
-          Rectangle {
-            width: mSubmitLabel.implicitWidth + Style.space(26)
+          ActionButton {
+            id: mSubmitButton
             height: Style.space(34)
-            radius: Math.max(4, Style.cornerRadius - 2)
-            color: !root.busy
-              ? (mSubmitMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent)
-              : Util.alpha(root.textPrimary, 0.08)
-            PlainText {
-              id: mSubmitLabel
-              anchors.centerIn: parent
-              text: root.busy ? "…" : (root.strings ? root.strings.t("manual.submit") : "")
-              color: !root.busy ? root.accentFg : root.textMuted
-              font.pixelSize: Style.font.bodySmall
-              font.bold: true
-            }
-            MouseArea {
-              id: mSubmitMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: !root.busy
-              cursorShape: root.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
-              onClicked: root.submit()
-            }
+            primary: true
+            enabled: !root.busy
+            text: root.busy ? "…" : (root.strings ? root.strings.t("manual.submit") : "")
+            onClicked: root.submit()
+            Keys.onEscapePressed: if (!root.busy) root.cancelled()
+            KeyNavigation.tab: mCloseButton
+            KeyNavigation.backtab: mCancelButton
           }
         }
       }

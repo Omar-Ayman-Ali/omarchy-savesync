@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "../Model.js" as Model
 
 Item {
@@ -22,8 +21,19 @@ Item {
 
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
   readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.34)
-  readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.24)
+
+  readonly property var chosenBackup: Array.isArray(backups) && selectedIndex < backups.length ? backups[selectedIndex] : null
+  readonly property string targetSuffix: targetSide === "windows" ? "Windows" : (targetSide === "both" ? "Both" : "Omarchy")
+
+  // Says what gets overwritten. A one-sided restore is carried to the other
+  // system by the next sync, so that is said here rather than discovered later.
+  readonly property string outcomeText: {
+    if (!strings || loading || !chosenBackup) return ""
+    var key = "restore.outcome" + targetSuffix
+    if (targetSide === "omarchy" && !driveWritable) key = "restore.outcomeOmarchyOffline"
+    return strings.t(key).arg(formatDate(chosenBackup.createdAt))
+  }
 
   function clampIndex() {
     var len = Array.isArray(root.backups) ? root.backups.length : 0
@@ -123,9 +133,11 @@ Item {
   Rectangle {
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(48), Style.space(680))
-    height: Math.min(parent.height - Style.space(64), Style.space(520))
-    radius: Style.cornerRadius + 2
-    color: Util.alpha(Commons.Color.popups.background, 0.96)
+    height: Math.min(parent.height - Style.space(64), Style.space(560))
+    radius: Style.cornerRadius
+    color: Commons.Color.popups.background
+    Accessible.role: Accessible.Dialog
+    Accessible.name: dialogTitle.text
     border.width: 1
     border.color: Util.alpha(root.textPrimary, 0.22)
     scale: root.shown ? 1 : 0.97
@@ -158,6 +170,7 @@ Item {
         }
 
         PlainText {
+          id: dialogTitle
           width: parent.width - Style.space(70)
           anchors.verticalCenter: parent.verticalCenter
           text: root.strings
@@ -170,23 +183,15 @@ Item {
           maximumLineCount: 1
         }
 
-        Rectangle {
+        ActionButton {
           width: Style.space(28)
           height: Style.space(28)
-          radius: Style.space(6)
-          color: rCloseMouse.containsMouse ? Util.alpha(root.textPrimary, 0.16) : "transparent"
-          PlainText { anchors.centerIn: parent; text: "\u{F0156}"; color: root.textSecondary }
-          MouseArea {
-            id: rCloseMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.cancelled()
-          }
-          Ui.PanelToolTip {
-            visible: rCloseMouse.containsMouse && root.strings !== null
-            text: root.strings ? root.strings.t("action.close") : ""
-          }
+          horizontalPadding: 0
+          bordered: false
+          activeFocusOnTab: false
+          iconText: "\u{F0156}"
+          tooltipText: root.strings ? root.strings.t("action.close") : ""
+          onClicked: root.cancelled()
         }
       }
 
@@ -209,37 +214,15 @@ Item {
             { id: "windows", labelKey: "restore.targetWindows", needsWinWrite: true },
             { id: "both", labelKey: "restore.targetBoth", needsWinWrite: true }
           ]
-          delegate: Rectangle {
-            id: tgtPill
+          delegate: ActionButton {
             required property var modelData
-            readonly property bool pillEnabled: !modelData.needsWinWrite || root.driveWritable
-            readonly property bool active: root.targetSide === modelData.id
-            height: Style.space(26)
-            width: tLabel.implicitWidth + Style.space(18)
-            radius: height / 2
-            color: {
-              if (!pillEnabled) return Util.alpha(root.textPrimary, 0.04)
-              if (active) return Commons.Color.accent
-              return tgtMouse.containsMouse ? Util.alpha(root.textPrimary, 0.16) : Util.alpha(root.textPrimary, 0.09)
-            }
-            border.width: active ? 0 : 1
-            border.color: Util.alpha(root.textPrimary, pillEnabled ? 0.20 : 0.10)
-            PlainText {
-              id: tLabel
-              anchors.centerIn: parent
-              text: root.strings ? root.strings.t(tgtPill.modelData.labelKey) : tgtPill.modelData.id
-              color: tgtPill.active ? root.accentFg : (tgtPill.pillEnabled ? root.textPrimary : root.textMuted)
-              font.pixelSize: Style.font.caption
-              font.bold: tgtPill.active
-            }
-            MouseArea {
-              id: tgtMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: tgtPill.pillEnabled
-              cursorShape: tgtPill.pillEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: root.targetSide = tgtPill.modelData.id
-            }
+            height: Style.space(28)
+            activeFocusOnTab: false
+            enabled: !modelData.needsWinWrite || root.driveWritable
+            selected: root.targetSide === modelData.id
+            ringed: selected
+            text: root.strings ? root.strings.t(modelData.labelKey) : modelData.id
+            onClicked: root.targetSide = modelData.id
           }
         }
       }
@@ -247,7 +230,7 @@ Item {
       // Backups list (height computed dynamically so footer never clips)
       Rectangle {
         width: parent.width
-        height: Math.max(Style.space(120), dialogInner.height - headerRow.height - targetRow.height - footerRow.height - Style.space(36))
+        height: Math.max(Style.space(120), dialogInner.height - headerRow.height - targetRow.height - outcome.height - keysHint.height - footerRow.height - Style.space(60))
         radius: Style.cornerRadius
         color: Util.alpha(root.textPrimary, 0.04)
         border.width: 1
@@ -289,11 +272,11 @@ Item {
 
             width: backupList.width
             height: Style.space(52)
-            radius: Math.max(4, Style.cornerRadius - 2)
+            radius: Style.cornerRadius
             color: selected
               ? Util.alpha(Commons.Color.accent, 0.18)
               : (rowMouse.containsMouse ? Util.alpha(root.textPrimary, 0.10) : Util.alpha(root.textPrimary, 0.05))
-            border.width: selected ? 1 : 0
+            border.width: selected ? Math.max(2, Style.space(2)) : 0
             border.color: Commons.Color.accent
 
             Column {
@@ -334,6 +317,17 @@ Item {
         }
       }
 
+      PlainText {
+        id: outcome
+        width: parent.width
+        height: Math.max(implicitHeight, Style.space(32))
+        text: root.outcomeText
+        color: root.textPrimary
+        font.pixelSize: Style.font.bodySmall
+        wrapMode: Text.WordWrap
+        verticalAlignment: Text.AlignVCenter
+      }
+
       Row {
         id: footerRow
         width: parent.width
@@ -348,61 +342,38 @@ Item {
           wrapMode: Text.WordWrap
         }
 
-        Rectangle {
+        ActionButton {
           id: cancelBtn
           anchors.verticalCenter: parent.verticalCenter
-          width: cancelLabel.implicitWidth + Style.space(24)
           height: Style.space(34)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: cancelMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.09)
-          border.width: 1
-          border.color: Util.alpha(root.textPrimary, 0.18)
-          PlainText {
-            id: cancelLabel
-            anchors.centerIn: parent
-            text: root.strings ? root.strings.t("action.cancel") : ""
-            color: root.textPrimary
-            font.pixelSize: Style.font.bodySmall
-          }
-          MouseArea {
-            id: cancelMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.cancelled()
-          }
+          activeFocusOnTab: false
+          text: root.strings ? root.strings.t("action.cancel") : ""
+          onClicked: root.cancelled()
         }
 
-        Rectangle {
+        ActionButton {
           id: restoreBtn
           anchors.verticalCenter: parent.verticalCenter
-          readonly property bool ready: !root.busy && root.backups.length > 0
-          width: restoreLabel.implicitWidth + Style.space(26)
           height: Style.space(34)
-          radius: Math.max(4, Style.cornerRadius - 2)
-          color: ready
-            ? (restoreMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent)
-            : Util.alpha(root.textPrimary, 0.07)
-          PlainText {
-            id: restoreLabel
-            anchors.centerIn: parent
-            text: root.strings ? root.strings.t("restore.action") : ""
-            color: parent.ready ? root.accentFg : root.textMuted
-            font.pixelSize: Style.font.bodySmall
-            font.bold: true
-          }
-          MouseArea {
-            id: restoreMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: parent.ready
-            cursorShape: parent.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: {
-              var b = root.backups[root.selectedIndex]
-              if (b && b.backupId) root.restoreRequested(b.backupId, root.targetSide)
-            }
+          activeFocusOnTab: false
+          primary: true
+          enabled: !root.busy && root.backups.length > 0
+          text: root.strings ? root.strings.t("restore.action" + root.targetSuffix) : ""
+          onClicked: {
+            var b = root.backups[root.selectedIndex]
+            if (b && b.backupId) root.restoreRequested(b.backupId, root.targetSide)
           }
         }
+      }
+
+      PlainText {
+        id: keysHint
+        width: parent.width
+        text: root.strings ? root.strings.t("restore.keys") : ""
+        color: root.textMuted
+        font.pixelSize: Style.font.caption
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideRight
       }
     }
   }

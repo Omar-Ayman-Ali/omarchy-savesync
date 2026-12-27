@@ -24,8 +24,14 @@ Item {
   readonly property string initials: Model.titleInitials(title)
   readonly property bool hasPosterSource: coverKind === "file" && coverPath !== ""
   readonly property bool showPoster: hasPosterSource && poster.status === Image.Ready
-  readonly property bool isLandscapePoster: showPoster && poster.implicitHeight > 0
-    && (poster.implicitWidth / poster.implicitHeight) > 1.15
+  // Latched when the image is ready: deriving it from the live image made the
+  // fill mode reload the image, which flipped it back (a binding loop).
+  property bool landscapeArt: false
+  function readShape() {
+    if (poster.status === Image.Ready && poster.implicitHeight > 0)
+      landscapeArt = (poster.implicitWidth / poster.implicitHeight) > 1.15
+  }
+  readonly property bool isLandscapePoster: showPoster && landscapeArt
   readonly property bool hasCenterIconSource: coverKind === "icon" && coverPath !== ""
   readonly property bool showCenterIcon: hasCenterIconSource && centerIcon.status === Image.Ready
   readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
@@ -70,7 +76,7 @@ Item {
       anchors.verticalCenterOffset: root.launcherLabel !== "" ? -Style.space(10) : 0
       width: Math.min(parent.width * 0.46, Style.space(96))
       height: width
-      radius: Style.space(16)
+      radius: Style.cornerRadius
       clip: true
       color: Util.alpha("#000000", 0.28)
       border.width: 1
@@ -136,30 +142,20 @@ Item {
   Image {
     id: poster
     anchors.fill: parent
-    anchors.margins: root.isLandscapePoster ? Style.space(6) : 0
+    anchors.margins: root.landscapeArt ? Style.space(6) : 0
     visible: root.showPoster
     source: root.hasPosterSource ? Util.fileUrl(root.coverPath) : ""
     asynchronous: true
     cache: true
     smooth: true
     mipmap: true
-    fillMode: root.isLandscapePoster ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+    onSourceChanged: root.landscapeArt = false
+    onStatusChanged: if (status === Image.Ready) Qt.callLater(root.readShape)
+    fillMode: root.landscapeArt ? Image.PreserveAspectFit : Image.PreserveAspectCrop
     verticalAlignment: Image.AlignVCenter
     horizontalAlignment: Image.AlignHCenter
     sourceSize.width: Math.max(240, Math.round(root.width * 1.5))
     sourceSize.height: Math.max(360, Math.round(root.height * 1.5))
-  }
-
-  // Soft bottom feather gradient blending poster into card footer
-  Rectangle {
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.bottom: parent.bottom
-    height: Math.max(Style.space(36), parent.height * 0.20)
-    gradient: Gradient {
-      GradientStop { position: 0.0; color: "transparent" }
-      GradientStop { position: 1.0; color: Util.alpha(Commons.Color.background, 0.76) }
-    }
   }
 
   // Optional corner Steam Cloud badge (clickable when override is active to turn override back off)
@@ -171,7 +167,7 @@ Item {
     anchors.margins: Style.space(8)
     height: Style.space(22)
     width: cloudRow.implicitWidth + Style.space(12)
-    radius: height / 2
+    radius: Style.cornerRadius
     color: root.cloudSyncOverride
       ? (cloudMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.1) : Commons.Color.accent)
       : Util.alpha("#0e1116", 0.80)

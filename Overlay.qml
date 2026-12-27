@@ -30,7 +30,17 @@ Item {
   readonly property bool anyModalOpen: conflictGame !== null || restoreGame !== null || manualModalOpen || rebootModalOpen
 
   readonly property var allGames: service && Array.isArray(service.games) ? service.games : []
-  readonly property var filteredGames: Model.filterGames(allGames, filterKey, searchText)
+  readonly property var filteredGames: Model.attentionFirst(Model.filterGames(allGames, filterKey, searchText))
+  readonly property var counts: Model.summarizeGames(allGames)
+  readonly property var firstToChoose: {
+    for (var i = 0; i < allGames.length; i++) {
+      if (Model.attentionGroup(allGames[i].statusKey) === "choose") return allGames[i]
+    }
+    return null
+  }
+  // The selection follows its game when a status change reorders the grid.
+  property string selectedId: ""
+  onSelectedIndexChanged: selectedId = currentGame() ? String(currentGame().id) : ""
   readonly property var driveObj: service ? service.drive : Model.defaultDrive()
   readonly property var drivePres: Model.drivePresentation(driveObj)
   readonly property bool driveWritable: service ? service.driveWritable : false
@@ -44,7 +54,6 @@ Item {
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.background), String(Commons.Color.foreground))
   readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.background, 0.20)
   readonly property color textMuted: Util.mix(textPrimary, Commons.Color.background, 0.34)
-  readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
 
   readonly property string errorBannerText: {
     if (!service) return ""
@@ -155,7 +164,33 @@ Item {
     }
   }
 
-  onFilteredGamesChanged: clampSelection()
+  onFilteredGamesChanged: {
+    if (root.selectedIndex > 0 && root.selectedId !== "") {
+      for (var i = 0; i < root.filteredGames.length; i++) {
+        if (String(root.filteredGames[i].id) === root.selectedId) {
+          root.selectedIndex = i
+          return
+        }
+      }
+    }
+    clampSelection()
+  }
+
+  // Dialogs read keys through the key catcher, whatever had focus before.
+  onAnyModalOpenChanged: if (anyModalOpen && !manualModalOpen) keyCatcher.forceActiveFocus()
+
+  function chooseFilter(key) {
+    root.filterKey = key
+    root.selectedIndex = 0
+    pointerGate.reset()
+  }
+
+  function selectCard(index, mode) {
+    pointerGate.reset()
+    root.selectedIndex = index
+    gridView.positionViewAtIndex(index, mode === undefined ? GridView.Contain : mode)
+    keyCatcher.forceActiveFocus()
+  }
 
   function currentGame() {
     if (root.filteredGames.length === 0) return null
@@ -241,46 +276,38 @@ Item {
       return
     }
 
+    // Typing in the search field stays there; F5 still rescans.
+    if (root.searchFocused && event.key !== Qt.Key_F5) return
+
     var dir = Util.readingKey(event)
     var cols = Math.max(1, gridView.columns)
     var count = root.filteredGames.length
+    var index = root.selectedIndex
 
     if (event.key === Qt.Key_Slash) {
       searchField.forceActiveFocus()
       event.accepted = true
-    } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-      root.cycleFilter(event.key === Qt.Key_Backtab)
+    } else if (event.key === Qt.Key_F) {
+      root.cycleFilter((event.modifiers & Qt.ShiftModifier) !== 0)
+      keyCatcher.forceActiveFocus()
       event.accepted = true
     } else if (dir === Qt.Key_Left && count > 0) {
-      pointerGate.reset()
-      if (root.selectedIndex > 0) root.selectedIndex--
-      gridView.positionViewAtIndex(root.selectedIndex, GridView.Contain)
+      root.selectCard(Math.max(0, index - 1))
       event.accepted = true
     } else if (dir === Qt.Key_Right && count > 0) {
-      pointerGate.reset()
-      if (root.selectedIndex < count - 1) root.selectedIndex++
-      gridView.positionViewAtIndex(root.selectedIndex, GridView.Contain)
+      root.selectCard(Math.min(count - 1, index + 1))
       event.accepted = true
     } else if (event.key === Qt.Key_Up && count > 0) {
-      pointerGate.reset()
-      if (root.selectedIndex - cols >= 0) root.selectedIndex -= cols
-      gridView.positionViewAtIndex(root.selectedIndex, GridView.Contain)
+      root.selectCard(index - cols >= 0 ? index - cols : index)
       event.accepted = true
     } else if (event.key === Qt.Key_Down && count > 0) {
-      pointerGate.reset()
-      if (root.selectedIndex + cols < count) root.selectedIndex += cols
-      else root.selectedIndex = count - 1
-      gridView.positionViewAtIndex(root.selectedIndex, GridView.Contain)
+      root.selectCard(index + cols < count ? index + cols : count - 1)
       event.accepted = true
     } else if (event.key === Qt.Key_Home && count > 0) {
-      pointerGate.reset()
-      root.selectedIndex = 0
-      gridView.positionViewAtIndex(0, GridView.Beginning)
+      root.selectCard(0, GridView.Beginning)
       event.accepted = true
     } else if (event.key === Qt.Key_End && count > 0) {
-      pointerGate.reset()
-      root.selectedIndex = count - 1
-      gridView.positionViewAtIndex(count - 1, GridView.End)
+      root.selectCard(count - 1, GridView.End)
       event.accepted = true
     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       root.triggerPlayForGame(root.currentGame())
@@ -294,6 +321,16 @@ Item {
       event.accepted = true
     } else if (event.key === Qt.Key_R) {
       root.triggerBackupsForGame(root.currentGame())
+      event.accepted = true
+    } else if (event.key === Qt.Key_C) {
+      // The keyboard form of clicking the "Cloud · On" badge.
+      var g = root.currentGame()
+      if (g && g.cloudDetected && g.cloudSyncOverride && !root.isBusy && root.service) {
+        root.service.toggleCloudSync(g.id, false)
+      }
+      event.accepted = true
+    } else if (event.key === Qt.Key_Delete) {
+      if (gridView.currentItem) gridView.currentItem.card.requestRemove()
       event.accepted = true
     } else if (event.key === Qt.Key_A && !root.isBusy) {
       root.manualModalOpen = true
@@ -338,15 +375,16 @@ Item {
       }
     }
 
-    // Key catcher when grid or Conflict/Restore/Reboot modal is active
+    // Holds the keyboard for the grid and the dialogs. Keys that a focused
+    // control does not use bubble up to it.
     Item {
       id: keyCatcher
       anchors.fill: parent
-      focus: !root.searchFocused && !root.manualModalOpen
+      focus: true
+      activeFocusOnTab: true
       Keys.onPressed: function(event) {
         root.handleOverlayKey(event)
       }
-    }
 
     // Animated main shell container (180ms in, 120ms out, ease-out, no bounce)
     Item {
@@ -379,17 +417,17 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: Math.min(Style.space(48), Math.max(Style.space(18), Math.round(parent.width * 0.025)))
         anchors.rightMargin: Math.min(Style.space(48), Math.max(Style.space(18), Math.round(parent.width * 0.025)))
-        anchors.topMargin: Style.space(26)
-        anchors.bottomMargin: Style.space(20)
-        spacing: Style.space(14)
+        anchors.topMargin: Style.space(22)
+        anchors.bottomMargin: Style.space(18)
+        spacing: Style.space(12)
 
         // -------------------- RESPONSIVE TOP HEADER BAR --------------------
         Rectangle {
           id: headerBar
           readonly property bool stacked: width < (brandRow.implicitWidth + Style.space(140) + filterRow.implicitWidth + rightGroup.implicitWidth + Style.space(76))
           width: parent.width
-          height: stacked ? Style.space(100) : Style.space(60)
-          radius: Style.cornerRadius + 2
+          height: stacked ? Style.space(96) : Style.space(56)
+          radius: Style.cornerRadius
           color: Util.alpha(Commons.Color.background, 0.84)
           border.width: 1
           border.color: Util.alpha(root.textPrimary, 0.16)
@@ -430,7 +468,6 @@ Item {
                   color: root.textPrimary
                   font.pixelSize: Style.font.heading
                   font.bold: true
-                  font.letterSpacing: 1.8
                 }
               }
 
@@ -442,11 +479,11 @@ Item {
                   ? (headerInner.width - brandRow.implicitWidth - filterRow.implicitWidth - Style.space(28))
                   : (headerInner.width - brandRow.implicitWidth - filterRow.implicitWidth - rightGroup.implicitWidth - Style.space(48))
                 width: Math.max(Style.space(130), Math.min(Style.space(230), availableSearchW))
-                height: Style.space(34)
-                radius: Math.max(6, Style.cornerRadius)
-                color: Util.alpha(root.textPrimary, 0.08)
-                border.width: 1
-                border.color: root.searchFocused ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.20)
+                height: Style.space(32)
+                radius: Style.cornerRadius
+                color: Util.alpha(root.textPrimary, 0.06)
+                border.width: root.searchFocused ? Math.max(2, Style.space(2)) : 1
+                border.color: root.searchFocused ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.28)
 
                 MouseArea {
                   anchors.fill: parent
@@ -466,6 +503,9 @@ Item {
 
                 TextInput {
                   id: searchField
+                  activeFocusOnTab: true
+                  Accessible.role: Accessible.EditableText
+                  Accessible.name: strings.t("header.searchPlaceholder")
                   anchors.left: searchGlyph.right
                   anchors.leftMargin: Style.space(6)
                   anchors.right: clearSearchBtn.visible ? clearSearchBtn.left : parent.right
@@ -513,7 +553,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   width: Style.space(20)
                   height: Style.space(20)
-                  radius: width / 2
+                  radius: Style.cornerRadius
                   color: clearSearchMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : "transparent"
 
                   PlainText {
@@ -554,37 +594,13 @@ Item {
                     { key: "installed", labelKey: "filter.installed" }
                   ]
 
-                  delegate: Rectangle {
-                    id: fPill
+                  delegate: ActionButton {
                     required property var modelData
-                    readonly property bool active: root.filterKey === modelData.key
                     height: Style.space(30)
-                    width: fText.implicitWidth + Style.space(18)
-                    radius: height / 2
-                    color: active ? Util.alpha(Commons.Color.accent, 0.24) : (fMouse.containsMouse ? Util.alpha(root.textPrimary, 0.12) : "transparent")
-                    border.width: active ? 1 : 0
-                    border.color: Util.alpha(Commons.Color.accent, 0.65)
-
-                    PlainText {
-                      id: fText
-                      anchors.centerIn: parent
-                      text: strings.t(fPill.modelData.labelKey)
-                      color: fPill.active ? root.textPrimary : root.textSecondary
-                      font.pixelSize: Style.font.bodySmall
-                      font.bold: fPill.active
-                    }
-
-                    MouseArea {
-                      id: fMouse
-                      anchors.fill: parent
-                      hoverEnabled: true
-                      cursorShape: Qt.PointingHandCursor
-                      onClicked: {
-                        root.filterKey = fPill.modelData.key
-                        root.selectedIndex = 0
-                        pointerGate.reset()
-                      }
-                    }
+                    selected: root.filterKey === modelData.key
+                    text: strings.t(modelData.labelKey) + "  "
+                      + Commons.I18n.formatNumber(Model.filterGames(root.allGames, modelData.key, "").length)
+                    onClicked: root.chooseFilter(modelData.key)
                   }
                 }
               }
@@ -605,176 +621,51 @@ Item {
                 tone: root.drivePres.tone
               }
 
-              Rectangle {
+              ActionButton {
                 anchors.verticalCenter: parent.verticalCenter
                 height: Style.space(32)
-                width: addRow.implicitWidth + Style.space(16)
-                radius: Math.max(6, Style.cornerRadius)
-                color: !root.isBusy
-                  ? (addMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.09))
-                  : Util.alpha(root.textPrimary, 0.05)
-                border.width: 1
-                border.color: Util.alpha(root.textPrimary, root.isBusy ? 0.10 : 0.20)
-
-                Row {
-                  id: addRow
-                  anchors.centerIn: parent
-                  spacing: Style.space(4)
-                  PlainText { text: "\u{F0415}"; color: root.isBusy ? root.textMuted : root.textPrimary; font.pixelSize: Style.font.bodySmall; anchors.verticalCenter: parent.verticalCenter }
-                  PlainText { text: strings.t("header.addGame"); color: root.isBusy ? root.textMuted : root.textPrimary; font.pixelSize: Style.font.bodySmall; anchors.verticalCenter: parent.verticalCenter }
-                }
-
-                MouseArea {
-                  id: addMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  enabled: !root.isBusy
-                  cursorShape: root.isBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
-                  onClicked: {
-                    root.manualModalOpen = true
-                    manualModal.reset()
-                  }
-                }
-
-                Ui.PanelToolTip {
-                  visible: addMouse.containsMouse
-                  text: strings.t("header.addTooltip")
+                enabled: !root.isBusy
+                iconText: "\u{F0415}"
+                text: strings.t("header.addGame")
+                tooltipText: strings.t("header.addTooltip")
+                onClicked: {
+                  root.manualModalOpen = true
+                  manualModal.reset()
                 }
               }
 
-              Rectangle {
+              ActionButton {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Style.space(32)
                 height: Style.space(32)
-                radius: Math.max(6, Style.cornerRadius)
-                color: root.isLoading
-                  ? Util.alpha(Commons.Color.accent, 0.20)
-                  : (refMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.09))
-                border.width: 1
-                border.color: root.isLoading ? Util.alpha(Commons.Color.accent, 0.60) : Util.alpha(root.textPrimary, 0.20)
-
-                PlainText {
-                  id: refreshGlyph
-                  anchors.centerIn: parent
-                  text: "\u{F0450}"
-                  color: root.isLoading ? Commons.Color.accent : (root.isBusy ? root.textMuted : root.textPrimary)
-                  font.pixelSize: Style.font.body
-
-                  RotationAnimation on rotation {
-                    from: 0
-                    to: 360
-                    duration: Style.duration(900)
-                    loops: Animation.Infinite
-                    running: root.isLoading && Style.duration(900) > 0
-                    onRunningChanged: if (!running) refreshGlyph.rotation = 0
-                  }
-                }
-
-                MouseArea {
-                  id: refMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  enabled: !root.isBusy
-                  cursorShape: root.isBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
-                  onClicked: if (root.service) root.service.rescan(true)
-                }
-
-                Ui.PanelToolTip {
-                  visible: refMouse.containsMouse
-                  text: strings.t("header.refreshTooltip")
-                }
+                horizontalPadding: 0
+                enabled: !root.isBusy
+                selected: root.isLoading
+                iconText: "\u{F0450}"
+                iconSpinning: root.isLoading
+                tooltipText: strings.t("header.refreshTooltip")
+                onClicked: if (root.service) root.service.rescan(true)
               }
 
-              Rectangle {
+              ActionButton {
                 anchors.verticalCenter: parent.verticalCenter
-                height: Style.space(34)
-                width: syncAllRow.implicitWidth + Style.space(22)
-                radius: Math.max(6, Style.cornerRadius)
-                color: root.canSyncNow
-                  ? (syncAllMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent)
-                  : Util.alpha(root.textPrimary, 0.08)
-                border.width: root.canSyncNow ? 0 : 1
-                border.color: Util.alpha(root.textPrimary, 0.12)
-
-                Row {
-                  id: syncAllRow
-                  anchors.centerIn: parent
-                  spacing: Style.space(6)
-                  PlainText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "\u{F04E6}"
-                    color: root.canSyncNow ? root.accentFg : root.textMuted
-                    font.pixelSize: Style.font.body
-                  }
-                  PlainText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: (root.service && root.service.syncing) ? strings.t("header.syncing") : strings.t("header.syncAll")
-                    color: root.canSyncNow ? root.accentFg : root.textMuted
-                    font.pixelSize: Style.font.bodySmall
-                    font.bold: true
-                  }
-                }
-
-                MouseArea {
-                  id: syncAllMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: root.canSyncNow ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onClicked: if (root.canSyncNow && root.service) root.service.syncAll()
-                }
-
-                Ui.PanelToolTip {
-                  visible: syncAllMouse.containsMouse
-                  text: root.canSyncNow
-                    ? strings.t("header.syncAllTooltip")
-                    : (root.driveObj && root.driveObj.reasonText ? root.driveObj.reasonText : strings.t(root.drivePres.key))
-                }
+                height: Style.space(32)
+                enabled: root.canSyncNow
+                iconText: "\u{F04E6}"
+                text: (root.service && root.service.syncing) ? strings.t("header.syncing") : strings.t("header.syncAll")
+                tooltipText: strings.t("header.syncAllTooltip")
+                onClicked: if (root.canSyncNow && root.service) root.service.syncAll()
               }
 
-              Rectangle {
+              ActionButton {
                 visible: root.showRebootButton
                 anchors.verticalCenter: parent.verticalCenter
-                height: Style.space(34)
-                width: rebootRow.implicitWidth + Style.space(16)
-                radius: Math.max(6, Style.cornerRadius)
-                color: root.canSyncNow
-                  ? (rebootMouse.containsMouse ? Util.alpha(root.textPrimary, 0.20) : Util.alpha(root.textPrimary, 0.10))
-                  : Util.alpha(root.textPrimary, 0.05)
-                border.width: 1
-                border.color: Util.alpha(root.textPrimary, root.canSyncNow ? 0.20 : 0.10)
-
-                Row {
-                  id: rebootRow
-                  anchors.centerIn: parent
-                  spacing: Style.space(5)
-                  PlainText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "\u{F05B3}"
-                    color: root.canSyncNow ? root.textPrimary : root.textMuted
-                    font.pixelSize: Style.font.bodySmall
-                  }
-                  PlainText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: strings.t("header.rebootWin")
-                    color: root.canSyncNow ? root.textPrimary : root.textMuted
-                    font.pixelSize: Style.font.bodySmall
-                  }
-                }
-
-                MouseArea {
-                  id: rebootMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: root.canSyncNow ? Qt.PointingHandCursor : Qt.ArrowCursor
-                  onClicked: if (root.canSyncNow) root.rebootModalOpen = true
-                }
-
-                Ui.PanelToolTip {
-                  visible: rebootMouse.containsMouse
-                  text: root.canSyncNow
-                    ? strings.t("header.rebootWinTooltip")
-                    : (root.driveObj && root.driveObj.reasonText ? root.driveObj.reasonText : strings.t(root.drivePres.key))
-                }
+                height: Style.space(32)
+                enabled: root.canSyncNow
+                iconText: "\u{F05B3}"
+                text: strings.t("header.rebootWin")
+                tooltipText: strings.t("header.rebootWinTooltip")
+                onClicked: if (root.canSyncNow) root.rebootModalOpen = true
               }
             }
           }
@@ -799,7 +690,6 @@ Item {
           readonly property color accentTint: {
             if (tone === "urgent") return Commons.Color.urgent
             if (tone === "warn") return Commons.Color.warning
-            if (tone === "ok") return root.darkTheme ? "#6bcf8e" : "#1f7a43"
             return Commons.Color.accent
           }
           color: Util.alpha(Util.mix(Commons.Color.background, accentTint, root.darkTheme ? 0.16 : 0.12), 0.92)
@@ -832,66 +722,58 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Style.space(6)
 
-            Rectangle {
+            ActionButton {
               visible: noticeBanner.showErr && !root.isBusy
               anchors.verticalCenter: parent.verticalCenter
-              height: Style.space(26)
-              width: retryLbl.implicitWidth + Style.space(16)
-              radius: Math.max(4, Style.cornerRadius - 2)
-              color: retryMouse.containsMouse ? Util.alpha(root.textPrimary, 0.20) : Util.alpha(root.textPrimary, 0.11)
-              border.width: 1
-              border.color: Util.alpha(root.textPrimary, 0.22)
-
-              PlainText {
-                id: retryLbl
-                anchors.centerIn: parent
-                text: strings.t("action.retry")
-                color: root.textPrimary
-                font.pixelSize: Style.font.caption
-                font.bold: true
-              }
-
-              MouseArea {
-                id: retryMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: if (root.service) root.service.refreshStatus()
-              }
+              height: Style.space(28)
+              text: strings.t("action.retry")
+              onClicked: if (root.service) root.service.refreshStatus()
             }
 
-            Rectangle {
+            ActionButton {
               visible: noticeBanner.showErr || noticeBanner.showAct
               anchors.verticalCenter: parent.verticalCenter
-              width: Style.space(26)
-              height: Style.space(26)
-              radius: Style.space(6)
-              color: dismissMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : "transparent"
-
-              PlainText {
-                anchors.centerIn: parent
-                text: "\u{F0156}"
-                color: root.textSecondary
-                font.pixelSize: Style.font.bodySmall
-              }
-
-              MouseArea {
-                id: dismissMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                  if (!root.service) return
-                  if (noticeBanner.showErr) root.service.clearError()
-                  else root.service.clearBanner()
-                }
-              }
-
-              Ui.PanelToolTip {
-                visible: dismissMouse.containsMouse
-                text: strings.t("banner.dismiss")
+              width: Style.space(28)
+              height: Style.space(28)
+              horizontalPadding: 0
+              bordered: false
+              iconText: "\u{F0156}"
+              tooltipText: strings.t("banner.dismiss")
+              onClicked: {
+                if (!root.service) return
+                if (noticeBanner.showErr) root.service.clearError()
+                else root.service.clearBanner()
               }
             }
+          }
+        }
+
+        // -------------------- AT A GLANCE --------------------
+        SummaryBar {
+          id: summaryBar
+          width: parent.width
+          visible: root.allGames.length > 0
+          strings: strings
+          counts: root.counts
+          actionDanger: root.firstToChoose !== null
+          actionGlyph: root.firstToChoose !== null ? "\u{F0026}" : "\u{F04E6}"
+          actionLabel: {
+            if (root.firstToChoose !== null) return strings.t("next.chooseAction")
+            if (root.counts.sync > 0 && root.canSyncNow) {
+              return strings.tn("next.syncAction", root.counts.sync).arg(Commons.I18n.formatNumber(root.counts.sync))
+            }
+            return ""
+          }
+          message: {
+            if (root.firstToChoose !== null) return strings.t("next.choose").arg(root.firstToChoose.title)
+            if (root.service && root.service.syncing) return strings.t("header.syncing")
+            if (!root.driveWritable || root.driveHasError) return strings.t("next.paused")
+            if (root.counts.sync > 0) return strings.t("next.sync")
+            return strings.t("next.none")
+          }
+          onActionRequested: {
+            if (root.firstToChoose !== null) root.triggerSyncForGame(root.firstToChoose)
+            else if (root.canSyncNow && root.service) root.service.syncAll()
           }
         }
 
@@ -900,8 +782,9 @@ Item {
           id: libraryArea
           width: parent.width
           height: parent.height - headerBar.height - legendBar.height
-            - (noticeBanner.visible ? noticeBanner.height + Style.space(14) : 0)
-            - Style.space(28)
+            - (noticeBanner.visible ? noticeBanner.height + Style.space(12) : 0)
+            - (summaryBar.visible ? summaryBar.height + Style.space(12) : 0)
+            - Style.space(24)
 
           // Loading state
           Column {
@@ -940,8 +823,8 @@ Item {
             anchors.centerIn: parent
             width: Math.min(parent.width - Style.space(48), Style.space(480))
             height: emptyCol.implicitHeight + Style.space(44)
-            radius: Style.cornerRadius + 2
-            color: Util.alpha(Commons.Color.popups.background, 0.88)
+            radius: Style.cornerRadius
+            color: Util.alpha(Commons.Color.popups.background, 0.94)
             border.width: 1
             border.color: Util.alpha(root.textPrimary, 0.18)
 
@@ -982,96 +865,44 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: Style.space(10)
 
-                Rectangle {
+                ActionButton {
                   visible: root.allGames.length > 0
-                  height: Style.space(34)
-                  width: clearFilterLbl.implicitWidth + Style.space(24)
-                  radius: Math.max(6, Style.cornerRadius)
-                  color: clearFilterMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent
-
-                  PlainText {
-                    id: clearFilterLbl
-                    anchors.centerIn: parent
-                    text: strings.t("empty.clearFilter")
-                    color: root.accentFg
-                    font.pixelSize: Style.font.bodySmall
-                    font.bold: true
-                  }
-
-                  MouseArea {
-                    id: clearFilterMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                      root.filterKey = "all"
-                      root.searchText = ""
-                      searchField.text = ""
-                      root.selectedIndex = 0
-                    }
+                  height: Style.space(32)
+                  primary: true
+                  text: strings.t("empty.clearFilter")
+                  onClicked: {
+                    root.filterKey = "all"
+                    root.searchText = ""
+                    searchField.text = ""
+                    root.selectedIndex = 0
+                    keyCatcher.forceActiveFocus()
                   }
                 }
 
-                Rectangle {
+                ActionButton {
                   visible: root.allGames.length === 0
-                  height: Style.space(34)
-                  width: emptyAddLbl.implicitWidth + Style.space(24)
-                  radius: Math.max(6, Style.cornerRadius)
-                  color: emptyAddMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent
-
-                  PlainText {
-                    id: emptyAddLbl
-                    anchors.centerIn: parent
-                    text: strings.t("empty.addGame")
-                    color: root.accentFg
-                    font.pixelSize: Style.font.bodySmall
-                    font.bold: true
-                  }
-
-                  MouseArea {
-                    id: emptyAddMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: !root.isBusy
-                    cursorShape: root.isBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
-                    onClicked: {
-                      root.manualModalOpen = true
-                      manualModal.reset()
-                    }
+                  height: Style.space(32)
+                  primary: true
+                  enabled: !root.isBusy
+                  text: strings.t("empty.addGame")
+                  onClicked: {
+                    root.manualModalOpen = true
+                    manualModal.reset()
                   }
                 }
 
-                Rectangle {
+                ActionButton {
                   visible: root.allGames.length === 0
-                  height: Style.space(34)
-                  width: emptyRescanLbl.implicitWidth + Style.space(22)
-                  radius: Math.max(6, Style.cornerRadius)
-                  color: emptyRescanMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.10)
-                  border.width: 1
-                  border.color: Util.alpha(root.textPrimary, 0.22)
-
-                  PlainText {
-                    id: emptyRescanLbl
-                    anchors.centerIn: parent
-                    text: strings.t("empty.rescan")
-                    color: root.textPrimary
-                    font.pixelSize: Style.font.bodySmall
-                  }
-
-                  MouseArea {
-                    id: emptyRescanMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: !root.isBusy
-                    cursorShape: root.isBusy ? Qt.ArrowCursor : Qt.PointingHandCursor
-                    onClicked: if (root.service) root.service.rescan(true)
-                  }
+                  height: Style.space(32)
+                  enabled: !root.isBusy
+                  text: strings.t("empty.rescan")
+                  onClicked: if (root.service) root.service.rescan(true)
                 }
               }
             }
           }
 
-          // Responsive 2..5 column 2:3 game card grid (padded container prevents focus halo/scale clipping)
+          // Responsive 2..7 column game card grid (padded so the selection ring is not clipped)
           GridView {
             id: gridView
             anchors.fill: parent
@@ -1088,13 +919,13 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             cacheBuffer: Style.space(480)
 
-            readonly property real cardGap: Style.space(18)
-            readonly property int columns: width >= Style.space(1360) ? 5 : (width >= Style.space(960) ? 4 : (width >= Style.space(660) ? 3 : 2))
+            readonly property real cardGap: Style.space(14)
+            readonly property int columns: Math.max(2, Math.min(7, Math.floor(usableWidth / Style.space(184))))
             readonly property real usableWidth: Math.max(200, width - leftMargin - rightMargin - 2)
             readonly property real computedCellWidth: Math.floor(usableWidth / columns)
-            readonly property real computedCardWidth: Math.max(160, computedCellWidth - cardGap)
-            readonly property real computedCoverHeight: Math.round(computedCardWidth * 1.40)
-            readonly property real computedCardHeight: computedCoverHeight + Style.space(126)
+            readonly property real computedCardWidth: Math.max(Style.space(150), computedCellWidth - cardGap)
+            readonly property real computedCoverHeight: Math.round(computedCardWidth * 1.30)
+            readonly property real computedCardHeight: computedCoverHeight + Style.space(114)
 
             cellWidth: computedCellWidth
             cellHeight: computedCardHeight + cardGap
@@ -1111,10 +942,12 @@ Item {
               id: cellItem
               required property int index
               required property var modelData
+              readonly property alias card: gameCard
               width: gridView.computedCellWidth
               height: gridView.cellHeight
 
               GameCard {
+                id: gameCard
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 width: gridView.computedCardWidth
@@ -1122,7 +955,9 @@ Item {
                 game: cellItem.modelData
                 strings: strings
                 pointerGate: pointerGate
+                // One focus ring at a time: it leaves the grid while a control has it.
                 focused: !root.anyModalOpen && root.selectedIndex === cellItem.index
+                  && (keyCatcher.focus || root.searchFocused)
                 busy: root.service !== null && (
                   root.service.activeGameId === cellItem.modelData.id
                   || root.service.activeGameId === "__all__"
@@ -1195,7 +1030,7 @@ Item {
             anchors.topMargin: Style.space(4)
             anchors.bottomMargin: Style.space(4)
             width: Style.space(4)
-            radius: width / 2
+            radius: Style.cornerRadius
             color: Util.alpha(root.textPrimary, 0.10)
             z: 25
 
@@ -1208,7 +1043,7 @@ Item {
               width: parent.width
               height: Math.max(Style.space(28), Math.round(scrollTrack.height * ratio))
               y: Math.round(maxTravel * progress)
-              radius: width / 2
+              radius: Style.cornerRadius
               color: Util.alpha(Commons.Color.accent, 0.72)
             }
           }
@@ -1219,7 +1054,7 @@ Item {
           id: legendBar
           readonly property bool compactLegend: width < Style.space(1260)
           width: parent.width
-          height: Style.space(38)
+          height: Style.space(32)
           radius: Style.cornerRadius
           color: Util.alpha(Commons.Color.background, 0.84)
           border.width: 1
@@ -1248,6 +1083,7 @@ Item {
                   strings.t("legend.backups"),
                   strings.t("legend.search"),
                   strings.t("legend.filter"),
+                  strings.t("legend.tab"),
                   strings.t("legend.close")
                 ] : [
                   strings.t("legend.move"),
@@ -1256,9 +1092,12 @@ Item {
                   strings.t("legend.syncAll"),
                   strings.t("legend.backups"),
                   strings.t("legend.add"),
+                  strings.t("legend.remove"),
+                  strings.t("legend.cloud"),
                   strings.t("legend.refresh"),
                   strings.t("legend.search"),
                   strings.t("legend.filter"),
+                  strings.t("legend.tab"),
                   strings.t("legend.close")
                 ]
 
@@ -1353,6 +1192,7 @@ Item {
           Qt.callLater(function() { keyCatcher.forceActiveFocus() })
         }
       }
+    }
     }
   }
 }

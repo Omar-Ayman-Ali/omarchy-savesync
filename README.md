@@ -64,7 +64,7 @@ No network access happens while idle or during `status`/`sync`/`resolve`/`restor
 
 ## Keyboard Shortcuts
 
-`←↑↓→` move · `Enter` play · `S` sync · `Shift+S` sync all · `R` restore backup · `A` add game manually · `F5` rescan/covers · `/` search · `Tab` filter · `Esc` close.
+`←↑↓→` move · `Enter` play · `S` sync · `Shift+S` sync all · `R` restore backup · `A` add game manually · `Delete` remove a manual entry (press twice) · `C` turn off a Steam Cloud override · `F5` rescan/covers · `/` search · `F` / `Shift+F` filter · `Tab` / `Shift+Tab` move between controls · `Esc` close.
 
 ## Recovery & Removal
 

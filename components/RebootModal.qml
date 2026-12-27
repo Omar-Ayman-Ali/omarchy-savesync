@@ -16,7 +16,6 @@ Item {
 
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
   readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
 
   onShownChanged: {
     if (shown) root.selectedButton = 0
@@ -65,10 +64,12 @@ Item {
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(48), Style.space(460))
     height: rebootCol.implicitHeight + Style.space(40)
-    radius: Style.cornerRadius + 4
-    color: Util.alpha(Commons.Color.popups.background, 0.96)
+    radius: Style.cornerRadius
+    color: Commons.Color.popups.background
     border.width: 1
-    border.color: Util.alpha(Commons.Color.accent, 0.55)
+    border.color: Util.alpha(root.textPrimary, 0.22)
+    Accessible.role: Accessible.Dialog
+    Accessible.name: root.strings ? root.strings.t("reboot.title") : ""
     scale: root.shown ? 1 : 0.97
     Behavior on scale {
       NumberAnimation {
@@ -109,57 +110,24 @@ Item {
         anchors.right: parent.right
         spacing: Style.space(10)
 
-        Rectangle {
+        ActionButton {
           height: Style.space(34)
-          width: cancelRbText.implicitWidth + Style.space(24)
-          radius: Math.max(6, Style.cornerRadius)
-          color: cancelRbMouse.containsMouse ? Util.alpha(root.textPrimary, 0.18) : Util.alpha(root.textPrimary, 0.09)
-          border.width: root.selectedButton === 0 ? 2 : 1
-          border.color: root.selectedButton === 0 ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.20)
-
-          PlainText {
-            id: cancelRbText
-            anchors.centerIn: parent
-            text: root.strings ? root.strings.t("action.cancel") : ""
-            color: root.textPrimary
-            font.pixelSize: Style.font.bodySmall
-            font.bold: root.selectedButton === 0
-          }
-          MouseArea {
-            id: cancelRbMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onEntered: root.selectedButton = 0
-            onClicked: root.cancelled()
-          }
+          activeFocusOnTab: false
+          ringed: root.selectedButton === 0
+          text: root.strings ? root.strings.t("action.cancel") : ""
+          onHovered: function(isHovered) { if (isHovered) root.selectedButton = 0 }
+          onClicked: root.cancelled()
         }
 
-        Rectangle {
+        ActionButton {
           height: Style.space(34)
-          width: confirmRbText.implicitWidth + Style.space(24)
-          radius: Math.max(6, Style.cornerRadius)
-          color: confirmRbMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent
-          border.width: root.selectedButton === 1 ? 2 : 0
-          border.color: root.textPrimary
-
-          PlainText {
-            id: confirmRbText
-            anchors.centerIn: parent
-            text: root.strings ? root.strings.t("reboot.confirm") : ""
-            color: root.accentFg
-            font.pixelSize: Style.font.bodySmall
-            font.bold: true
-          }
-          MouseArea {
-            id: confirmRbMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: !root.busy
-            cursorShape: root.busy ? Qt.ArrowCursor : Qt.PointingHandCursor
-            onEntered: root.selectedButton = 1
-            onClicked: root.confirmed()
-          }
+          activeFocusOnTab: false
+          primary: true
+          ringed: root.selectedButton === 1
+          enabled: !root.busy
+          text: root.strings ? root.strings.t("reboot.confirm") : ""
+          onHovered: function(isHovered) { if (isHovered) root.selectedButton = 1 }
+          onClicked: root.confirmed()
         }
       }
     }

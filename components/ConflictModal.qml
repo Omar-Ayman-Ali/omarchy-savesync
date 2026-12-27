@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui as Ui
 import "../Model.js" as Model
 
 Item {
@@ -26,10 +25,9 @@ Item {
   readonly property bool darkTheme: Model.isDarkColor(String(Commons.Color.popups.background))
   readonly property color textPrimary: Model.pickReadableText(String(Commons.Color.popups.background), String(Commons.Color.popups.text))
   readonly property color textSecondary: Util.mix(textPrimary, Commons.Color.popups.background, 0.20)
-  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.34)
-  readonly property color accentFg: Model.pickReadableText(String(Commons.Color.accent), "#0e1116")
-  readonly property color urgentFg: darkTheme ? "#f8b8bd" : "#8c1820"
-  readonly property color warnFg: darkTheme ? "#f5dc9f" : "#6e4700"
+  readonly property color textMuted: Util.mix(textPrimary, Commons.Color.popups.background, 0.24)
+  readonly property color urgentFg: Util.mix(Commons.Color.urgent, textPrimary, 0.45)
+  readonly property color warnFg: Util.mix(Commons.Color.warning, textPrimary, 0.55)
 
   function syncDefaultSide() {
     root.selectedSideIndex = Model.preferredConflictSide(root.conflictObj, root.driveWritable)
@@ -94,11 +92,13 @@ Item {
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(48), Style.space(860))
     height: Math.min(parent.height - Style.space(64), contentCol.implicitHeight + Style.space(48))
-    radius: Style.cornerRadius + 2
-    color: Util.alpha(Commons.Color.popups.background, 0.96)
+    radius: Style.cornerRadius
+    color: Commons.Color.popups.background
     border.width: 1
     border.color: Util.alpha(root.textPrimary, 0.22)
     clip: true
+    Accessible.role: Accessible.Dialog
+    Accessible.name: dialogTitle.text
     scale: root.shown ? 1 : 0.97
     Behavior on scale {
       NumberAnimation {
@@ -136,6 +136,7 @@ Item {
           }
 
           PlainText {
+            id: dialogTitle
             width: parent.width - Style.space(70)
             anchors.verticalCenter: parent.verticalCenter
             text: {
@@ -152,30 +153,16 @@ Item {
             maximumLineCount: 1
           }
 
-          Rectangle {
+          ActionButton {
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(28)
             height: Style.space(28)
-            radius: Style.space(6)
-            color: closeMouse.containsMouse ? Util.alpha(root.textPrimary, 0.16) : "transparent"
-
-            PlainText {
-              anchors.centerIn: parent
-              text: "\u{F0156}"
-              color: root.textSecondary
-              font.pixelSize: Style.font.subtitle
-            }
-            MouseArea {
-              id: closeMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.cancelled()
-            }
-            Ui.PanelToolTip {
-              visible: closeMouse.containsMouse && root.strings !== null
-              text: root.strings ? root.strings.t("action.close") : ""
-            }
+            horizontalPadding: 0
+            bordered: false
+            activeFocusOnTab: false
+            iconText: "\u{F0156}"
+            tooltipText: root.strings ? root.strings.t("action.close") : ""
+            onClicked: root.cancelled()
           }
         }
 
@@ -238,6 +225,7 @@ Item {
               readonly property bool isOmarchySide: modelData.idx === 1
               readonly property bool sideEnabled: !root.busy && (!isOmarchySide || root.driveWritable)
               readonly property bool selected: root.selectedSideIndex === modelData.idx && sideEnabled
+              readonly property bool replaced: !selected
               readonly property var info: modelData.idx === 0 ? root.winSide : root.linSide
               readonly property int fileCount: info ? Number(info.fileCount || 0) : 0
               readonly property int totalBytes: info ? Number(info.totalBytes || 0) : 0
@@ -246,10 +234,9 @@ Item {
               width: sideRow.colWidth
               height: Math.max(Style.space(220), sideCol.implicitHeight + Style.space(28))
               radius: Style.cornerRadius
-              color: selected ? Util.alpha(Commons.Color.accent, 0.12) : Util.alpha(root.textPrimary, 0.05)
-              border.width: selected ? 2 : 1
-              border.color: selected ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.18)
-              opacity: sideEnabled ? 1.0 : 0.58
+              color: selected ? Util.alpha(Commons.Color.accent, 0.12) : Util.alpha(root.textPrimary, 0.04)
+              border.width: selected ? Math.max(2, Style.space(2)) : 1
+              border.color: selected ? Commons.Color.accent : Util.alpha(root.textPrimary, 0.22)
 
               MouseArea {
                 anchors.fill: parent
@@ -264,6 +251,13 @@ Item {
                 anchors.top: parent.top
                 anchors.margins: Style.space(14)
                 spacing: Style.space(8)
+
+                // What happens to this copy if you confirm the selection.
+                StatusBadge {
+                  glyph: sideCard.replaced ? "\u{F0450}" : "\u{F012C}"
+                  tone: sideCard.replaced ? "urgent" : "accent"
+                  label: root.strings ? root.strings.t(sideCard.replaced ? "conflict.replaced" : "conflict.kept") : ""
+                }
 
                 Row {
                   spacing: Style.space(8)
@@ -337,39 +331,14 @@ Item {
 
                 Item { width: 1; height: Style.space(6) }
 
-                Rectangle {
+                ActionButton {
                   width: parent.width
                   height: Style.space(34)
-                  radius: Math.max(4, Style.cornerRadius - 2)
-                  color: {
-                    if (!sideCard.sideEnabled) return Util.alpha(root.textPrimary, 0.06)
-                    if (sideCard.selected) return sideBtnMouse.containsMouse ? Qt.lighter(Commons.Color.accent, 1.12) : Commons.Color.accent
-                    return sideBtnMouse.containsMouse ? Util.alpha(root.textPrimary, 0.20) : Util.alpha(root.textPrimary, 0.12)
-                  }
-                  border.width: sideCard.selected ? 0 : 1
-                  border.color: Util.alpha(root.textPrimary, 0.24)
-
-                  PlainText {
-                    anchors.centerIn: parent
-                    text: root.strings ? root.strings.t(sideCard.modelData.btnKey) : sideCard.modelData.side
-                    color: sideCard.selected ? root.accentFg : (sideCard.sideEnabled ? root.textPrimary : root.textMuted)
-                    font.pixelSize: Style.font.body
-                    font.bold: true
-                  }
-
-                  MouseArea {
-                    id: sideBtnMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: sideCard.sideEnabled
-                    cursorShape: sideCard.sideEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: root.resolveRequested(sideCard.modelData.side)
-                  }
-
-                  Ui.PanelToolTip {
-                    visible: sideBtnMouse.containsMouse && !sideCard.sideEnabled && sideCard.isOmarchySide && root.strings !== null
-                    text: root.strings ? root.strings.t("conflict.windowsReadOnly") : ""
-                  }
+                  activeFocusOnTab: false
+                  enabled: sideCard.sideEnabled
+                  primary: sideCard.selected
+                  text: root.strings ? root.strings.t(sideCard.modelData.btnKey) : sideCard.modelData.side
+                  onClicked: root.resolveRequested(sideCard.modelData.side)
                 }
               }
             }
@@ -379,10 +348,19 @@ Item {
         PlainText {
           width: parent.width
           text: root.strings ? root.strings.t("conflict.backupNote") : ""
+          color: root.textPrimary
+          font.pixelSize: Style.font.bodySmall
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.WordWrap
+        }
+
+        PlainText {
+          width: parent.width
+          text: root.strings ? root.strings.t("conflict.keys") : ""
           color: root.textMuted
           font.pixelSize: Style.font.caption
           horizontalAlignment: Text.AlignHCenter
-          wrapMode: Text.WordWrap
+          elide: Text.ElideRight
         }
       }
     }
