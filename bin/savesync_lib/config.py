@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime as dt
+import errno
 import fcntl
 import json
 import logging
@@ -203,16 +204,25 @@ def read_file_bounded(
             os.close(fd)
 
 
+def fsync_dir_fd(fd: int) -> None:
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        # Tolerate EINVAL only when a filesystem doesn't support directory fsync.
+        if exc.errno != errno.EINVAL:
+            raise
+
+
 def fsync_directory(path: Path) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
     fd = os.open(str(path), flags)
     try:
-        try:
-            os.fsync(fd)
-        except OSError as exc:
-            # Tolerate EINVAL only when a filesystem doesn't support directory fsync.
-            if exc.errno != 22:  # EINVAL
-                raise
+        fsync_dir_fd(fd)
     finally:
         os.close(fd)
 

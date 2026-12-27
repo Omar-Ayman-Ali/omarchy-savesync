@@ -57,7 +57,10 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _copy_and_verify_backup_file(src: Path, dst: Path) -> tuple[str, int]:
+def _copy_and_verify_backup_file(
+    src: Path,
+    dst: Path,
+) -> tuple[str, int, tuple[int, int, int, int, int]]:
     dst.parent.mkdir(parents=True, exist_ok=True)
     open_ro_flags = (
         os.O_RDONLY
@@ -102,18 +105,19 @@ def _copy_and_verify_backup_file(src: Path, dst: Path) -> tuple[str, int]:
     src_hasher = hashlib.sha256()
     size = 0
     try:
-        with os.fdopen(src_fd, "rb") as fin, os.fdopen(out_fd, "wb") as fout:
+        with os.fdopen(src_fd, "rb") as fin:
             src_fd = -1
-            out_fd = -1
-            while True:
-                chunk = fin.read(1024 * 1024)
-                if not chunk:
-                    break
-                src_hasher.update(chunk)
-                fout.write(chunk)
-                size += len(chunk)
-            fout.flush()
-            os.fsync(fout.fileno())
+            with os.fdopen(out_fd, "wb") as fout:
+                out_fd = -1
+                while True:
+                    chunk = fin.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    src_hasher.update(chunk)
+                    fout.write(chunk)
+                    size += len(chunk)
+                fout.flush()
+                os.fsync(fout.fileno())
             st_fd_after = os.fstat(fin.fileno())
     finally:
         if src_fd >= 0:
@@ -132,9 +136,27 @@ def _copy_and_verify_backup_file(src: Path, dst: Path) -> tuple[str, int]:
             f"Destination save file disappeared during pre-write backup: {src}",
         ) from exc
 
-    before_sig = (st_before.st_dev, st_before.st_ino, st_before.st_size, st_before.st_mtime_ns)
-    fd_sig = (st_fd_after.st_dev, st_fd_after.st_ino, st_fd_after.st_size, st_fd_after.st_mtime_ns)
-    path_sig = (st_path_after.st_dev, st_path_after.st_ino, st_path_after.st_size, st_path_after.st_mtime_ns)
+    before_sig = (
+        st_before.st_dev,
+        st_before.st_ino,
+        st_before.st_size,
+        st_before.st_mtime_ns,
+        st_before.st_ctime_ns,
+    )
+    fd_sig = (
+        st_fd_after.st_dev,
+        st_fd_after.st_ino,
+        st_fd_after.st_size,
+        st_fd_after.st_mtime_ns,
+        st_fd_after.st_ctime_ns,
+    )
+    path_sig = (
+        st_path_after.st_dev,
+        st_path_after.st_ino,
+        st_path_after.st_size,
+        st_path_after.st_mtime_ns,
+        st_path_after.st_ctime_ns,
+    )
     if before_sig != fd_sig or before_sig != path_sig:
         raise SaveSyncError(
             EXIT_RUNNING,
@@ -150,7 +172,7 @@ def _copy_and_verify_backup_file(src: Path, dst: Path) -> tuple[str, int]:
             "backup_verify_failed",
             f"Backup hash verification failed for {src} -> {dst}.",
         )
-    return src_hex, size
+    return src_hex, size, before_sig
 
 
 def _collect_root_files(root_path: Path, is_file: bool) -> list[tuple[str, Path]]:
@@ -278,6 +300,7 @@ def create_verified_backup(
         files_dir.mkdir(parents=False, exist_ok=False)
 
         roots_meta: dict[str, Any] = {}
+        live_stats: dict[str, dict[str, tuple[int, int, int, int, int]]] = {}
         total_files = 0
         total_bytes = 0
 
@@ -285,11 +308,13 @@ def create_verified_backup(
             if not _SAFE_ROOT_ID_RE.match(root_id) or root_id in (".", ".."):
                 raise SaveSyncError(EXIT_IO_ERROR, "invalid_root_id", f"Unsafe backup root id: {root_id!r}")
             file_entries: dict[str, dict[str, Any]] = {}
+            root_live_stats: dict[str, tuple[int, int, int, int, int]] = {}
             collected = _collect_root_files(dst_path, is_file)
             for rel_path, abs_src in collected:
                 out_path = files_dir / root_id / rel_path
-                sha, fbytes = _copy_and_verify_backup_file(abs_src, out_path)
+                sha, fbytes, stat_sig = _copy_and_verify_backup_file(abs_src, out_path)
                 file_entries[rel_path] = {"sha256": sha, "bytes": fbytes}
+                root_live_stats[rel_path] = stat_sig
                 total_files += 1
                 total_bytes += fbytes
             roots_meta[root_id] = {
@@ -297,6 +322,7 @@ def create_verified_backup(
                 "isFile": is_file,
                 "files": file_entries,
             }
+            live_stats[root_id] = root_live_stats
 
         meta = {
             "schemaVersion": SCHEMA_VERSION,
@@ -319,6 +345,7 @@ def create_verified_backup(
             "backupId": backup_id,
             "backupPath": str(backup_dir),
             "meta": meta,
+            "liveStats": live_stats,
         }
     except Exception as exc:
         if created_backup_dir and backup_dir is not None:

@@ -32,10 +32,10 @@ from .atomic import (
     FaultHook,
     RollbackJournal,
     atomic_copy_file,
+    atomic_delete_file,
     cleanup_stale_temps,
     is_temp_file,
     sha256_file,
-    verify_safe_target_ancestors,
 )
 from .backups import (
     DEFAULT_KEEP_BACKUPS,
@@ -1033,11 +1033,16 @@ def _verify_backup_matches_expected_dst(
             )
         for rel, emeta in expected_map.items():
             actual_entry = actual_files.get(rel) or {}
-            if str(actual_entry.get("sha256") or "") != emeta.sha256:
+            actual_bytes = actual_entry.get("bytes")
+            if (
+                str(actual_entry.get("sha256") or "") != emeta.sha256
+                or type(actual_bytes) is not int
+                or actual_bytes != emeta.size
+            ):
                 return (
                     False,
-                    f"Destination file {rel} modified before write (planned {emeta.sha256[:12]}, "
-                    f"found {str(actual_entry.get('sha256') or '')[:12]}).",
+                    f"Destination file {rel} modified before write (planned {emeta.sha256[:12]}/{emeta.size}B, "
+                    f"found {str(actual_entry.get('sha256') or '')[:12]}/{actual_bytes}B).",
                 )
     return (True, "")
 
@@ -1174,6 +1179,69 @@ def _execute_mirror_transaction(
                 f"Destination files changed while starting sync ({mismatch_msg}); aborting safely.",
             )
 
+    # Unconditional op-vs-backup cross-check (guards callers even if expected_dst_files_by_root is omitted)
+    backup_roots_meta = (backup_info.get("meta") or {}).get("roots")
+    live_stats_by_root = backup_info.get("liveStats") or {}
+    if not isinstance(backup_roots_meta, dict):
+        with contextlib.suppress(OSError):
+            shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
+        raise SaveSyncError(
+            EXIT_CONFLICT,
+            "destination_changed_during_sync",
+            "Backup metadata missing roots map; aborting safely.",
+        )
+
+    for del_op in delete_ops:
+        rid = del_op["rootId"]
+        rel = del_op["relPath"]
+        del_sha = str(del_op.get("sha256") or "")
+        b_files = (backup_roots_meta.get(rid) or {}).get("files") or {}
+        b_entry = b_files.get(rel)
+        if (
+            not del_sha
+            or not isinstance(b_entry, dict)
+            or str(b_entry.get("sha256") or "") != del_sha
+        ):
+            with contextlib.suppress(OSError):
+                shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
+            raise SaveSyncError(
+                EXIT_CONFLICT,
+                "destination_changed_during_sync",
+                f"Destination file {rel} in {rid} no longer matches pre-write backup; aborting safely.",
+            )
+
+    for op in copy_ops:
+        rid = op["rootId"]
+        b_rel = op.get("dstBeforeRelPath")
+        b_sha = op.get("dstBeforeSha256")
+        b_files = (backup_roots_meta.get(rid) or {}).get("files") or {}
+        if b_sha is None:
+            b_cf = {k.casefold() for k in b_files}
+            if (b_rel is not None and b_rel in b_files) or op["relPath"].casefold() in b_cf:
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
+                raise SaveSyncError(
+                    EXIT_CONFLICT,
+                    "destination_changed_during_sync",
+                    f"Destination file {op['relPath']} appeared before write in {rid}; aborting safely.",
+                )
+        else:
+            b_sha_str = str(b_sha)
+            rel_key = b_rel or op["relPath"]
+            b_entry = b_files.get(rel_key)
+            if (
+                not b_sha_str
+                or not isinstance(b_entry, dict)
+                or str(b_entry.get("sha256") or "") != b_sha_str
+            ):
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
+                raise SaveSyncError(
+                    EXIT_CONFLICT,
+                    "destination_changed_during_sync",
+                    f"Destination file {rel_key} in {rid} no longer matches pre-write backup; aborting safely.",
+                )
+
     backup_files_root = Path(backup_info["backupPath"]) / "files"
     journal = RollbackJournal()
     deferred_signal: int | None = None
@@ -1192,45 +1260,39 @@ def _execute_mirror_transaction(
                 dst_path = Path(del_op["dst"])
                 conf_path = Path(del_op["confinement"]) if del_op.get("confinement") else None
                 save_root_path = Path(del_op["saveRoot"]) if del_op.get("saveRoot") else None
-                if conf_path is not None:
-                    verify_safe_target_ancestors(
-                        dst_path,
-                        conf_path,
-                        save_root=save_root_path,
-                        create_dirs=False,
-                    )
                 backup_src = backup_files_root / del_op["rootId"] / del_op["relPath"]
-                try:
-                    del_st = os.lstat(str(dst_path))
-                except FileNotFoundError:
-                    del_st = None
-                if del_st is not None:
-                    if stat.S_ISLNK(del_st.st_mode):
-                        raise SaveSyncError(
-                            EXIT_IO_ERROR,
-                            "symlink_in_save_path",
-                            f"Refusing to delete symlink inside save folder: {dst_path}",
-                        )
-                    if stat.S_ISREG(del_st.st_mode):
-                        dst_path.unlink()
-                        journal.record(
-                            dst_path,
-                            backup_src,
-                            del_op.get("sha256"),
-                            confinement_root=conf_path,
-                            save_root=save_root_path,
-                        )
-                        if save_root_path is not None:
-                            cur_parent = dst_path.parent
-                            while cur_parent != save_root_path and save_root_path in cur_parent.parents:
-                                try:
-                                    if not cur_parent.is_symlink():
-                                        cur_parent.rmdir()
-                                    cur_parent = cur_parent.parent
-                                except OSError:
-                                    break
-                        if fault_hook:
-                            fault_hook("after_delete", dst_path)
+                del_expected_sha = (
+                    str(
+                        ((backup_roots_meta.get(del_op["rootId"]) or {}).get("files") or {})
+                        .get(del_op["relPath"], {})
+                        .get("sha256")
+                        or del_op.get("sha256")
+                        or ""
+                    )
+                    or None
+                )
+                del_expected_stat = (live_stats_by_root.get(del_op["rootId"]) or {}).get(
+                    del_op["relPath"]
+                )
+                deleted = atomic_delete_file(
+                    dst_path,
+                    expected_sha256=del_expected_sha,
+                    expected_stat=del_expected_stat,
+                    confinement_root=conf_path,
+                    save_root=save_root_path,
+                    prune_empty_parents=True,
+                    fault_hook=fault_hook,
+                )
+                if deleted:
+                    journal.record(
+                        dst_path,
+                        backup_src,
+                        del_op.get("sha256"),
+                        confinement_root=conf_path,
+                        save_root=save_root_path,
+                    )
+                    if fault_hook:
+                        fault_hook("after_delete", dst_path)
 
             # Step 3: Atomic copy every planned file
             for op in copy_ops:
@@ -1245,11 +1307,20 @@ def _execute_mirror_transaction(
                 conf_path = Path(op["confinement"])
                 save_root_path = Path(op["saveRoot"]) if op.get("saveRoot") else None
                 b_rel = op.get("dstBeforeRelPath")
+                b_sha = op.get("dstBeforeSha256")
                 backup_src = (backup_files_root / op["rootId"] / b_rel) if b_rel else None
+                expected_dst_stat = (
+                    (live_stats_by_root.get(op["rootId"]) or {}).get(b_rel or op["relPath"])
+                    if b_sha is not None
+                    else None
+                )
                 atomic_copy_file(
                     src_path,
                     dst_path,
                     expected_sha256=op["srcSha256"],
+                    expected_dst_sha256=b_sha,
+                    expected_dst_stat=expected_dst_stat,
+                    dst_must_not_exist=(b_sha is None),
                     confinement_root=conf_path,
                     save_root=save_root_path,
                     fault_hook=fault_hook,
@@ -1257,7 +1328,7 @@ def _execute_mirror_transaction(
                 journal.record(
                     dst_path,
                     backup_src,
-                    op.get("dstBeforeSha256"),
+                    b_sha,
                     confinement_root=conf_path,
                     save_root=save_root_path,
                 )
@@ -1268,29 +1339,11 @@ def _execute_mirror_transaction(
 
         except Exception as exc:
             rb_ok, rb_errors = journal.rollback()
-            if rb_ok and not _verify_live_matches_backup_meta(
-                active_roots,
-                dst_side,
-                backup_info["meta"],
-                is_file_overrides=is_file_overrides,
-            ):
-                rb_ok = False
-                rb_errors.append("post-rollback disk verification mismatch")
-
-            effective_backup_id = backup_info["backupId"]
-            effective_backup_path = backup_info["backupPath"]
-            # If rollback cleanly restored the exact state already captured in the immediately preceding backup,
-            # remove the duplicate attempt snapshot so repeated failed retries never evict real historical backups.
-            if (
-                rb_ok
-                and prior_same_side_backup is not None
-                and Path(str(prior_same_side_backup.get("backupPath") or "")).is_dir()
-                and backups_have_identical_files(prior_same_side_backup, backup_info["meta"])
-            ):
-                with contextlib.suppress(OSError):
-                    shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
-                effective_backup_id = str(prior_same_side_backup["backupId"])
-                effective_backup_path = str(prior_same_side_backup["backupPath"])
+            if rb_ok:
+                vr_ok, vr_errors = journal.verify_restored()
+                if not vr_ok:
+                    rb_ok = False
+                    rb_errors.extend(vr_errors)
 
             if isinstance(exc, OSError) and exc.errno == errno.EROFS:
                 err_code = "windows_read_only" if dst_side == "windows" else "destination_read_only"
@@ -1301,6 +1354,29 @@ def _execute_mirror_transaction(
             else:
                 err_code = "sync_io_error"
                 exit_code = EXIT_IO_ERROR
+
+            effective_backup_id = backup_info["backupId"]
+            effective_backup_path = backup_info["backupPath"]
+            # If rollback cleanly restored the exact state already captured in the immediately preceding backup,
+            # remove the duplicate attempt snapshot so repeated failed retries never evict real historical backups.
+            # Never dedup if destination drifted externally after backup.
+            if (
+                rb_ok
+                and err_code != "destination_changed_during_sync"
+                and prior_same_side_backup is not None
+                and Path(str(prior_same_side_backup.get("backupPath") or "")).is_dir()
+                and backups_have_identical_files(prior_same_side_backup, backup_info["meta"])
+                and _verify_live_matches_backup_meta(
+                    active_roots,
+                    dst_side,
+                    backup_info["meta"],
+                    is_file_overrides=is_file_overrides,
+                )
+            ):
+                with contextlib.suppress(OSError):
+                    shutil.rmtree(str(backup_info["backupPath"]), ignore_errors=True)
+                effective_backup_id = str(prior_same_side_backup["backupId"])
+                effective_backup_path = str(prior_same_side_backup["backupPath"])
 
             msg = str(exc)
             if not rb_ok:
@@ -2277,21 +2353,30 @@ class SyncEngine:
                         for r in active_roots:
                             eff_is_file = is_file_overrides[r.root_id]
                             cur_live = _scan_side_files(r.omarchy_path, eff_is_file, clean_temps=False)
+                            cur_live_cf = {k.casefold(): k for k in cur_live}
                             orig_map = (om_pre_meta.get("roots", {}).get(r.root_id) or {}).get("files") or {}
                             for rel, oentry in sorted(orig_map.items()):
+                                l_key = cur_live_cf.get(rel.casefold())
+                                l_meta = cur_live.get(l_key) if l_key else None
+                                if l_meta is not None and l_meta.sha256 == str(oentry["sha256"]):
+                                    continue
                                 rb_c_ops.append(
                                     {
                                         "action": "rollback_copy",
                                         "rootId": r.root_id,
-                                        "relPath": rel,
+                                        "relPath": l_meta.rel_path if l_meta is not None else rel,
                                         "src": str(om_pre_files / r.root_id / rel),
-                                        "dst": str(r.omarchy_path if eff_is_file else (r.omarchy_path / rel)),
+                                        "dst": str(
+                                            l_meta.abs_path
+                                            if l_meta is not None
+                                            else (r.omarchy_path if eff_is_file else (r.omarchy_path / rel))
+                                        ),
                                         "confinement": str(r.omarchy_confinement),
                                         "saveRoot": str(r.omarchy_path),
                                         "bytes": int(oentry["bytes"]),
                                         "srcSha256": str(oentry["sha256"]),
-                                        "dstBeforeSha256": None,
-                                        "dstBeforeRelPath": None,
+                                        "dstBeforeSha256": l_meta.sha256 if l_meta is not None else None,
+                                        "dstBeforeRelPath": l_meta.rel_path if l_meta is not None else None,
                                     }
                                 )
                             orig_cf = {k.casefold() for k in orig_map}
@@ -2309,23 +2394,21 @@ class SyncEngine:
                                         }
                                     )
                         for dop in rb_d_ops:
-                            dp = Path(dop["dst"])
-                            sr = Path(dop["saveRoot"])
-                            if dp.is_file() and not dp.is_symlink():
-                                dp.unlink()
-                            cur_p = dp.parent
-                            while cur_p != sr and sr in cur_p.parents:
-                                try:
-                                    if not cur_p.is_symlink():
-                                        cur_p.rmdir()
-                                    cur_p = cur_p.parent
-                                except OSError:
-                                    break
+                            atomic_delete_file(
+                                Path(dop["dst"]),
+                                expected_sha256=dop["sha256"],
+                                confinement_root=Path(dop["confinement"]),
+                                save_root=Path(dop["saveRoot"]),
+                                prune_empty_parents=True,
+                            )
                         for cop in rb_c_ops:
+                            rb_b_sha = cop["dstBeforeSha256"]
                             atomic_copy_file(
                                 Path(cop["src"]),
                                 Path(cop["dst"]),
                                 expected_sha256=cop["srcSha256"],
+                                expected_dst_sha256=rb_b_sha,
+                                dst_must_not_exist=(rb_b_sha is None),
                                 confinement_root=Path(cop["confinement"]),
                                 save_root=Path(cop["saveRoot"]),
                             )
